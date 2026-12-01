@@ -212,4 +212,4 @@ def test_teammate_tow_rule_uses_snapshot_fields() -> None:
 
     assert len(result.candidates) == 1
     assert result.candidates[0].rule.id.endswith("_teammate")
-    assert result.candidates[0].text.startswith("MATE 1.0 ahead")
+    assert result.candidates[0].text.startswith("MATE 1.1 ahead")

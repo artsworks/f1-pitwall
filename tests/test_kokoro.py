@@ -81,9 +81,9 @@ def kokoro_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
             env.creates.append(
                 {"text": text, "voice": voice, "speed": speed, "lang": lang, "device": device}
             )
-            if text == "bad":
+            if text.rstrip(".") == "bad":
                 raise RuntimeError("render failed")
-            if text == "gpu-bad" and device == "CUDAExecutionProvider":
+            if text.rstrip(".") == "gpu-bad" and device == "CUDAExecutionProvider":
                 raise RuntimeError("gpu failed")
             return np.full(4800, 0.5, dtype=np.float32), 24000
 
@@ -132,13 +132,18 @@ def test_render_is_mono_16_bit_24_khz(kokoro_env: SimpleNamespace) -> None:
 
 
 def test_radio_click_is_prepended(kokoro_env: SimpleNamespace) -> None:
+    from pitwall.audio.wav_speaker import SPEECH_LEAD_PAD_S, SPEECH_TRAIL_PAD_S
+
     with_click = make_kokoro_speaker(_settings(kokoro_env, radio_click=True), FakePlayer())
     without = make_kokoro_speaker(_settings(kokoro_env, radio_click=False), FakePlayer())
     on = _pcm(with_click.render("Box this lap.", 2)[0])
     off = _pcm(without.render("Box this lap.", 2)[0])
     blip = _pcm(to_wav(radio_blip(24000), 24000))
+    lead = int(24000 * SPEECH_LEAD_PAD_S)
+    trail = int(24000 * SPEECH_TRAIL_PAD_S)
     assert len(on) - len(off) == len(blip)
-    assert np.array_equal(on[: len(blip)], blip)
+    assert np.array_equal(on[lead : lead + len(blip)], blip)
+    assert np.all(off[:lead] == 0) and np.all(off[-trail:] == 0)
     with_click.close()
     without.close()
 
@@ -166,7 +171,7 @@ def test_ers_is_spelled_out_for_kokoro(kokoro_env: SimpleNamespace) -> None:
     speaker = make_kokoro_speaker(_settings(kokoro_env), FakePlayer())
     kokoro_env.creates.clear()
     speaker.render("ERS fault. No DRS", 2)
-    assert kokoro_env.creates[0]["text"] == "E R S fault. No DRS"
+    assert kokoro_env.creates[0]["text"] == "E R S fault. No D R S."
     speaker.close()
 
 
@@ -210,6 +215,7 @@ def test_cache_identity_ignores_device_and_service_settings(
         {"radio_click": False},
         {"tone_urgent_speed": 1.2},
         {"kokoro_lang": "en-gb"},
+        {"kokoro_prosody": False},
     ],
 )
 def test_cache_identity_follows_audio_settings(
@@ -469,5 +475,58 @@ def test_small_warm_batch_renders_in_process(
     speaker = make_kokoro_speaker(_settings(kokoro_env), FakePlayer())
     kokoro_env.creates.clear()
     assert speaker.warm([(f"line {i}", 2) for i in range(4)]) == 4
-    assert sorted(c["text"] for c in kokoro_env.creates) == [f"line {i}" for i in range(4)]
+    assert sorted(c["text"] for c in kokoro_env.creates) == [f"line {i}." for i in range(4)]
     speaker.close()
+
+
+def test_prosody_wrapper_sends_phonemes_and_pauses_when_enabled(
+    kokoro_env: SimpleNamespace,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    class FakeTokenizer:
+        vocab = {
+            "b": 1,
+            "ˈ": 2,
+            "ɑ": 3,
+            "ː": 4,
+            "k": 5,
+            "s": 6,
+            " ": 7,
+            ".": 8,
+            "n": 9,
+            "a": 10,
+            "ʊ": 11,
+        }
+
+        def phonemize(self, text: str, lang: str = "en-us", norm: bool = True) -> str:
+            return {"Box": "bˈɑːks", "now": "nˈaʊ"}.get(text, "bˈɑːks")
+
+    class FakeKokoroWithTokenizer:
+        tokenizer = FakeTokenizer()
+
+        def create(self, text: str, **kwargs: object) -> tuple[np.ndarray, int]:
+            calls.append({"text": text, **kwargs})
+            return np.full(2400, 0.25, dtype=np.float32), 24000
+
+    renderer = KokoroRenderer(
+        FakeKokoroWithTokenizer(),
+        _settings(kokoro_env, kokoro_prosody=True),
+        "kokoro",
+        "id",
+    )
+    renderer.render("Box now.", 1)
+    assert calls[-1]["text"] == "bˈɑːks nˈaʊ."
+    assert calls[-1]["is_phonemes"] is True
+    assert calls[-1]["sentence_pause"] == 0.16
+    assert calls[-1]["clause_pause"] == 0.06
+
+    off_renderer = KokoroRenderer(
+        FakeKokoroWithTokenizer(),
+        _settings(kokoro_env, kokoro_prosody=False),
+        "kokoro",
+        "id",
+    )
+    off_renderer.render("Box now.", 1)
+    assert calls[-1]["text"] == "Box now."
+    assert "is_phonemes" not in calls[-1]

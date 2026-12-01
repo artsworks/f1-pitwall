@@ -733,9 +733,10 @@ def test_fight_answers_in_race_and_non_race_sessions() -> None:
     assert ReplyPicker().pick(fight, case, values) == "No clean lap on the board yet."
     timed = dataclasses.replace(practice, player_best_lap_ms=81_298)
     case, values = answer(fight, timed, "b")
-    assert case == "times" and values["best"] == "1 minute 21 seconds"
+    assert case == "times" and values["best"] == "1 minute 21.3 seconds"
     assert (
-        ReplyPicker().pick(fight, case, values) == "P4 on the times. Best lap 1 minute 21 seconds."
+        ReplyPicker().pick(fight, case, values)
+        == "P4 on the times. Best lap 1 minute 21.3 seconds."
     )
     snap = make_snapshot(
         now=0.0,

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import dataclasses
 import math
 from collections.abc import Callable
 
 from pitwall.engine.context import EngineContext
 from pitwall.engine.model import SessionModel
+from pitwall.engine.planning import replace_fast
 from pitwall.model.driver import (
     DriverScale,
 )
@@ -96,7 +96,7 @@ class BattleRunner:
         name = ""
         if 0 <= b.result_rival_idx < len(snap.participants):
             name = snap.participants[b.result_rival_idx].name
-        return dataclasses.replace(
+        return replace_fast(
             snap,
             battle_mode=b.mode,
             battle_mode_laps=b.mode_laps,

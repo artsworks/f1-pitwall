@@ -21,14 +21,17 @@ from pitwall.audio.wav_speaker import (
     CACHE_SIZE as CACHE_SIZE,
 )
 from pitwall.audio.wav_speaker import (
-    NullPlayer as NullPlayer,
-)
-from pitwall.audio.wav_speaker import (
+    RENDER_VERSION,
     Player,
     Synth,
     WarmProcess,
     WavSpeaker,
     default_warm_workers,
+    pad_speech,
+    prepare_speech_text,
+)
+from pitwall.audio.wav_speaker import (
+    NullPlayer as NullPlayer,
 )
 from pitwall.audio.wav_speaker import (
     WinsoundPlayer as WinsoundPlayer,
@@ -112,7 +115,6 @@ def make_piper_tone_synths(
     base_length = (1.0 - 0.04 * rate) / max(0.5, min(2.0, settings.piper_speed))
     volume = max(0, min(100, settings.volume)) / 100.0
     sample_rate = voice.config.sample_rate
-    blip = radio_blip(sample_rate) if settings.radio_click else np.zeros(0)
     tones = {
         1: (settings.tone_urgent_speed, settings.tone_urgent_expression),
         2: (1.0, 1.0),
@@ -127,8 +129,10 @@ def make_piper_tone_synths(
         )
 
         def synth(text: str) -> tuple[bytes, float]:
-            parts = [c.audio_float_array for c in voice.synthesize(text, syn_config=cfg)]
-            samples = np.concatenate([blip, *parts]) if parts else blip
+            spoken = prepare_speech_text(text)
+            parts = [c.audio_float_array for c in voice.synthesize(spoken, syn_config=cfg)]
+            raw = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
+            samples = pad_speech(raw, sample_rate, radio_click=settings.radio_click)
             return to_wav(samples, sample_rate), len(samples) / sample_rate
 
         return synth
@@ -209,6 +213,7 @@ def make_piper_speaker(settings: SpeechSettings, player: Player | None = None) -
     identity = hashlib.sha256(
         json.dumps(
             {
+                "render_version": RENDER_VERSION,
                 "settings": settings.model_dump(mode="json"),
                 "model_size": model.stat().st_size,
                 "model_mtime_ns": model.stat().st_mtime_ns,
@@ -234,6 +239,12 @@ def make_piper_speaker(settings: SpeechSettings, player: Player | None = None) -
 
 
 _FORMATTER = string.Formatter()
+
+
+def _template_cap(priority: int, *, is_race: bool) -> int:
+    if not is_race:
+        return 25
+    return {1: 250, 2: 70, 3: 30}.get(priority, 30)
 
 
 def common_phrases(
@@ -273,7 +284,14 @@ def common_phrases(
             domains[key] = spoken.domain(name, spec, vocab)
         return domains[key]
 
-    def add(text: str, priority: int, rule_id: str = "", *, is_race: bool = True) -> None:
+    def add(
+        text: str,
+        priority: int,
+        rule_id: str = "",
+        *,
+        is_race: bool = True,
+        when: str = "",
+    ) -> None:
         if not text:
             return
         names = {
@@ -287,7 +305,24 @@ def common_phrases(
             for name in names:
                 slot = slot_stats.setdefault(name, {"templates": 0, "allowed": 0, "blocked": 0})
                 slot["templates"] += 1
-        expanded = [(text, priority)] if not names else spoken.expand(text, priority, vocab)
+        if not names:
+            expanded = [(text, priority)]
+        else:
+            bounds = dict(spoken.extract_bounds(when, vocab.thresholds)) if when else {}
+            if rule_id == "out_lap_s3_tyres_ready":
+                cold_lo = float(vocab.thresholds.get("tyre_inner_cold_c", 80.0))
+                hot_hi = float(vocab.thresholds.get("tyre_inner_hot_c", 110.0)) + 10.0
+                window = ((">=", cold_lo), ("<=", hot_hi))
+                bounds["tyre_inner_front_c"] = window
+                bounds["tyre_inner_rear_c"] = window
+            expanded = spoken.expand(
+                text,
+                priority,
+                vocab,
+                cap=_template_cap(priority, is_race=is_race),
+                bounds=bounds or None,
+                when=when,
+            )
         if not names:
             fixed.update(phrase for phrase in expanded if phrase[0])
         else:
@@ -338,6 +373,7 @@ def common_phrases(
         rule_id: str = "",
         *,
         is_race: bool = True,
+        when: str = "",
     ) -> None:
         taken_param = False
         for text in pool:
@@ -350,13 +386,14 @@ def common_phrases(
                 if taken_param:
                     continue
                 taken_param = True
-            add(text, priority, rule_id, is_race=is_race)
+            add(text, priority, rule_id, is_race=is_race, when=when)
 
     for path in sorted(root.glob("*.yaml")):
         for rule in yaml.safe_load(path.read_text(encoding="utf-8")).get("rules", []):
             definition = RuleDefModel.model_validate(rule)
             priority = definition.priority
             is_race = not definition.sessions or "race" in definition.sessions
+            rule_when = definition.when or ""
             if stats is not None:
                 rule_stats[definition.id] = {
                     "templates": 0,
@@ -365,20 +402,28 @@ def common_phrases(
                     "missing_domain": 0,
                     "over_cap": 0,
                 }
-            add_pool(definition.say_pool(), priority, definition.id, is_race=is_race)
+            add_pool(
+                definition.say_pool(),
+                priority,
+                definition.id,
+                is_race=is_race,
+                when=rule_when,
+            )
             for escalation in definition.escalate:
-                add_pool(escalation.say, priority, definition.id, is_race=is_race)
-            add_pool(definition.say_many, priority, definition.id, is_race=is_race)
+                add_pool(escalation.say, priority, definition.id, is_race=is_race, when=rule_when)
+            add_pool(definition.say_many, priority, definition.id, is_race=is_race, when=rule_when)
             for severity in definition.severity:
+                sev_when = f"({rule_when}) and ({severity.when})" if rule_when else severity.when
                 add_pool(
                     severity.say,
                     severity.priority or priority,
                     definition.id,
                     is_race=is_race,
+                    when=sev_when,
                 )
             for reply in (definition.on_ack, definition.on_neg):
                 replies = [reply] if isinstance(reply, str) else reply
-                add_pool(replies, 1, definition.id, is_race=is_race)
+                add_pool(replies, 1, definition.id, is_race=is_race, when=rule_when)
 
     add(REJOIN_OPENER, STARTUP_PRIORITY)
     for text, extra_priority in extra:

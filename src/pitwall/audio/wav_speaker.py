@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import queue
+import re
 import sys
 import tempfile
 import threading
@@ -42,6 +43,23 @@ BLIP_AMP = 0.16
 BLIP_H2 = 0.12
 BLIP_ATTACK_S = 0.012
 BLIP_RELEASE_S = 0.008
+SPEECH_LEAD_PAD_S = 0.06
+SPEECH_TRAIL_PAD_S = 0.15
+RENDER_VERSION = 2
+
+_SPEECH_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bMGU-K\b"), "M G U K"),
+    (re.compile(r"\bERS\b"), "E R S"),
+    (re.compile(r"\bVSC\b"), "V S C"),
+    (re.compile(r"\bDRS\b"), "D R S"),
+    (re.compile(r"\bICE\b"), "I C E"),
+    (re.compile(r"\bES\b"), "E S"),
+    (re.compile(r"\bCE\b"), "C E"),
+    (re.compile(r"\bTC\b"), "T C"),
+    (re.compile(r"\bSC\b"), "S C"),
+    (re.compile(r"\bMJ\b"), "megajoules"),
+    (re.compile(r"\bkg\b"), "kilos"),
+)
 
 Synth = Callable[[str], tuple[bytes, float]]
 
@@ -195,6 +213,32 @@ def radio_blip(sample_rate: int) -> np.ndarray:
     for pip in pips:
         parts += [pip, pip_gap]
     parts[-1] = np.zeros(int(sample_rate * BLIP_GAP_S))
+    return np.concatenate(parts)
+
+
+def prepare_speech_text(text: str) -> str:
+    """Normalize F1 acronyms/units and ensure terminal punctuation so TTS
+    renders clean phonetics without clipping the final phoneme."""
+    out = text.strip()
+    if not out:
+        return out
+    for pattern, replacement in _SPEECH_REPLACEMENTS:
+        out = pattern.sub(replacement, out)
+    if out[-1] not in ".!?":
+        out += "."
+    return out
+
+
+def pad_speech(samples: np.ndarray, sample_rate: int, *, radio_click: bool = False) -> np.ndarray:
+    """Add leading and trailing silence (plus optional radio blip) so audio
+    devices and Winsound do not clip the start or end of a call."""
+    lead = np.zeros(int(sample_rate * SPEECH_LEAD_PAD_S), dtype=samples.dtype)
+    trail = np.zeros(int(sample_rate * SPEECH_TRAIL_PAD_S), dtype=samples.dtype)
+    parts: list[np.ndarray] = [lead]
+    if radio_click:
+        parts.append(radio_blip(sample_rate).astype(samples.dtype, copy=False))
+    parts.append(samples)
+    parts.append(trail)
     return np.concatenate(parts)
 
 
@@ -385,11 +429,6 @@ class WavSpeaker:
         wav, _ = result
         seconds = wav_info(wav)
         result = wav, seconds
-        with self._cache_lock:
-            self._cache[key] = result
-            self._cache.move_to_end(key)
-            if len(self._cache) > CACHE_SIZE:
-                self._cache.popitem(last=False)
         path = self._phrase_path(key)
         if disk and path is not None:
             try:
@@ -398,6 +437,11 @@ class WavSpeaker:
                 if disk_required:
                     raise
                 log.warning("%s phrase cache write failed for %s: %s", self.name, path, exc)
+        with self._cache_lock:
+            self._cache[key] = result
+            self._cache.move_to_end(key)
+            if len(self._cache) > CACHE_SIZE:
+                self._cache.popitem(last=False)
 
     def _cached(self, key: tuple[int, str]) -> tuple[bytes, float] | None:
         with self._cache_lock:

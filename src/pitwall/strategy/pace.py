@@ -53,13 +53,12 @@ def pace_words_self(delta_s: float) -> str:
 
 
 def spoken_lap_time(ms: float) -> str:
-    """Whole-second lap time for speech: "79 seconds", "1 minute 19 seconds".
-    Whole seconds keep the spoken vocabulary enumerable (pitwall voice warm);
-    the same coarsened string shows anywhere lap times are read out."""
+    """Spoken lap time to the tenth: "79.4 seconds", "1 minute 19.4 seconds"."""
     if ms <= 0 or not math.isfinite(ms):
         return "?"
-    minutes, seconds = divmod(round(ms / 1000), 60)
+    minutes, seconds = divmod(round(ms / 100) / 10, 60)
+    seconds_text = f"{seconds:.1f}".removesuffix(".0")
     if minutes == 0:
-        return f"{seconds} seconds"
+        return f"{seconds_text} seconds"
     unit = "minute" if minutes == 1 else "minutes"
-    return f"{minutes} {unit} {seconds} seconds"
+    return f"{int(minutes)} {unit} {seconds_text} seconds"

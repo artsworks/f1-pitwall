@@ -30,13 +30,20 @@ from pitwall.audio.omnivoice_tts import (
 )
 from pitwall.audio.piper_tts import to_wav
 from pitwall.audio.speaker import STARTUP_LINES, STARTUP_PRIORITY, wire_speaker
-from pitwall.audio.wav_speaker import NullPlayer, WavSpeaker, default_player
+from pitwall.audio.wav_speaker import (
+    NullPlayer,
+    WavSpeaker,
+    default_player,
+    pad_speech,
+    prepare_speech_text,
+)
 from pitwall.clock import VirtualClock
 from pitwall.config.models import PolicySettings, Settings, SpeechSettings
 from pitwall.server.hub import Hub
 from tests.audio_contract import FakePlayer, assert_pitwall_wav, make_call
 
 SMALL_WAV = to_wav(np.zeros(240, dtype=np.float32), 24_000)
+PADDED_SMALL_WAV = to_wav(pad_speech(np.zeros(240, dtype=np.float32), 24_000), 24_000)
 PIPER_WAV = to_wav(np.zeros(480, dtype=np.float32), 24_000)
 
 
@@ -154,10 +161,13 @@ def test_synth_posts_text_only_and_returns_wav(
     settings = _settings(url, tmp_path, **deprecated)
     caplog.set_level(logging.DEBUG, logger="pitwall.audio.omnivoice_tts")
 
+    from pitwall.audio.wav_speaker import SPEECH_LEAD_PAD_S, SPEECH_TRAIL_PAD_S
+
     wav, seconds = make_omnivoice_synth(settings)("Box this lap.")
 
-    assert wav == SMALL_WAV
-    assert seconds == pytest.approx(0.01)
+    assert seconds == pytest.approx(0.01 + SPEECH_LEAD_PAD_S + SPEECH_TRAIL_PAD_S)
+    with wave.open(io.BytesIO(wav), "rb") as reader:
+        assert reader.getnframes() / reader.getframerate() == pytest.approx(seconds)
     assert any(
         "omnivoice render" in record.getMessage()
         and "(sync," in record.getMessage()
@@ -323,7 +333,7 @@ def test_make_omnivoice_speaker_uses_piper_provisional_audio(
         assert speaker._renderer.provisional("test", 2) == (PIPER_WAV, 0.02)
         speaker.speak(make_call("cold", text="Box this lap."))
         _wait_for(lambda: bool(player.played))
-        assert player.played == [SMALL_WAV]
+        assert player.played == [PADDED_SMALL_WAV]
         assert [path for path, _ in state.requests] == ["/v1/models", "/v1/audio/speech"]
     finally:
         speaker.close()
@@ -357,7 +367,7 @@ def test_omnivoice_speaker_plays_piper_when_wait_fails(
         assert player.played == [PIPER_WAV]
         _wait_for(lambda: not speaker._pending)
         cache = list(phrases.glob("*.wav")) if phrases.is_dir() else []
-        assert [path.read_bytes() for path in cache] == ([SMALL_WAV] if cached else [])
+        assert [path.read_bytes() for path in cache] == ([PADDED_SMALL_WAV] if cached else [])
         if wait_s == 0:
             speech = [path for path, _ in state.requests if path == "/v1/audio/speech"]
             assert speech == ["/v1/audio/speech"]
@@ -413,7 +423,7 @@ def test_omnivoice_zero_wait_is_a_skip_not_a_failure(
         speech = [
             payload["input"] for path, payload in state.requests if path == "/v1/audio/speech"
         ]
-        assert sorted(speech) == sorted(f"line {index}" for index in range(4))
+        assert sorted(speech) == sorted(f"line {index}." for index in range(4))
     finally:
         speaker.close()
 
@@ -437,7 +447,7 @@ def test_omnivoice_speaker_streams_contract_wav(fake_server, tmp_path: Path, mon
         speaker.speak(make_call("omnivoice-contract", text="Box this lap."))
         _wait_for(lambda: events.count("spoken") == 1)
         assert events == ["audio", "spoken"]
-        assert streamed == [SMALL_WAV]
+        assert streamed == [PADDED_SMALL_WAV]
     finally:
         speaker.close()
 
@@ -710,9 +720,9 @@ def test_voice_warm_auto_resolves_null_and_piper(monkeypatch, capsys) -> None:  
             False,
         ),
         ("Gap ahead 1.5", ["Gap ahead {gap_ahead_s:.1f}"], True),
-        ("Gap ahead 1.2", ["Gap ahead {gap_ahead_s:.1f}"], False),
+        ("Gap ahead 2.3", ["Gap ahead {gap_ahead_s:.1f}"], False),
         (
-            "Battery 50. Keep harvesting",
+            "Battery 40. Keep harvesting",
             ["Battery {ers_store_pct:.0f}. Keep harvesting"],
             True,
         ),
@@ -750,8 +760,9 @@ def test_reusable_uses_vocab_domains() -> None:
         thresholds={"track_limits_flag_warnings": 3},
     )
     gap = ["{rival_ahead_name} ahead, {gap_ahead_s:.1f}"]
+    assert _reusable("VERSTAPPEN ahead, 1.2", gap, vocab)
     assert _reusable("VERSTAPPEN ahead, 1.5", gap, vocab)
-    assert not _reusable("VERSTAPPEN ahead, 1.2", gap, vocab)
+    assert not _reusable("VERSTAPPEN ahead, 2.3", gap, vocab)
     assert not _reusable("CUSTOM ahead, 1.5", gap, vocab)
     assert not _reusable("VERSTAPPEN ahead, 1.5", gap)
     limits = [
@@ -904,7 +915,7 @@ def test_voice_warm_replays_deduplicated_calls_against_omnivoice(
     assert main(["voice", "warm", "--engine", "omnivoice", "--replay", str(recording)]) == 0
     speech = [payload["input"] for path, payload in state.requests if path == "/v1/audio/speech"]
 
-    assert sorted(speech) == sorted(expected_texts)
+    assert sorted(speech) == sorted(prepare_speech_text(t) for t in expected_texts)
     assert not (recording_dir / "decisions.jsonl").exists()
     assert not (tmp_path / "pitwall.sqlite").exists()
     output = capsys.readouterr().out
@@ -952,6 +963,6 @@ def test_startup_prerender_uses_omnivoice_audio_without_piper(
 
     speech = [payload["input"] for path, payload in state.requests if path == "/v1/audio/speech"]
     assert sorted(speech) == sorted(text for _, text in STARTUP_LINES)
-    assert player.played == [SMALL_WAV, SMALL_WAV]
+    assert player.played == [PADDED_SMALL_WAV, PADDED_SMALL_WAV]
     assert all(wav != PIPER_WAV for wav in player.played)
     assert piper_calls == []

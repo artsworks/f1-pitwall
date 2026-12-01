@@ -134,6 +134,11 @@ def _layout_flatteners(layout: tuple[Item, ...]) -> tuple[_Flattener, ...]:
             flatteners.append(_field_flattener(item))
             continue
         child_flatteners = _layout_flatteners(item.layout)
+        zero_child: list[object] = []
+        for flattener in child_flatteners:
+            flattener({}, zero_child)
+        zero_tuple = tuple(zero_child)
+        all_zeros = zero_tuple * item.n
 
         def flatten_array(
             data: dict[str, object],
@@ -142,12 +147,18 @@ def _layout_flatteners(layout: tuple[Item, ...]) -> tuple[_Flattener, ...]:
             name: str = item.name,
             count: int = item.n,
             children: tuple[_Flattener, ...] = child_flatteners,
+            empty_item: tuple[object, ...] = zero_tuple,
+            empty_all: tuple[object, ...] = all_zeros,
         ) -> None:
-            array = data.get(name, {})
-            if not isinstance(array, dict):
-                array = {}
+            array = data.get(name)
+            if not isinstance(array, dict) or not array:
+                values.extend(empty_all)
+                return
             for index in range(count):
-                child = array.get(index, {})
+                child = array.get(index)
+                if not child:
+                    values.extend(empty_item)
+                    continue
                 for flattener in children:
                     flattener(child, values)
 
