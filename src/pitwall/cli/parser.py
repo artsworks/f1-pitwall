@@ -443,6 +443,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="recording: latest, an index, a name or a path",
     )
+    warm.add_argument(
+        "--stats",
+        action="store_true",
+        help="print phrase-expansion coverage per rule and slot",
+    )
     vsay = _cmd(
         vsub,
         "say",

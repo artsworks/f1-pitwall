@@ -11,6 +11,15 @@ from dataclasses import dataclass, field
 from statistics import median, stdev
 from typing import TYPE_CHECKING, Any
 
+from pitwall.config.thresholds import (
+    pressure_window as pressure_window,  # noqa: F401  # re-exported for server/app.py
+)
+from pitwall.config.thresholds import (
+    thermal_window as thermal_window,  # noqa: F401  # re-exported for callers
+)
+from pitwall.config.thresholds import (
+    widen_window as widen_window,  # noqa: F401  # re-exported for engine/model.py
+)
 from pitwall.model.deg import rival_pace_ms
 from pitwall.protocol.enums import DriverStatus, PitStatus, VisualCompound, session_kind
 from pitwall.protocol.header import PacketHeader, PacketId
@@ -71,7 +80,16 @@ from pitwall.state.race import (
     teammate_stack_gap_s,
     true_neighbours,
 )
-from pitwall.state.runplan import COOL, HotLap, Plan, RunTracker, mistakes_text, run_plan
+from pitwall.state.runplan import (
+    COOL,
+    HotLap,
+    Plan,
+    RunTracker,
+    cool_tyre_hint_text,
+    mistakes_text,
+    run_plan,
+    run_plan_why,
+)
 from pitwall.state.weather_state import (
     rain_at,
     update_dry_to_wet,
@@ -86,7 +104,7 @@ from pitwall.state.zones import (
     overtake_zone_ahead,
     rival_overtake_active,
 )
-from pitwall.strategy.pace import amount_words, pace_words_self
+from pitwall.strategy.pace import amount_words, pace_words_self, spoken_lap_time
 from pitwall.strategy.pitdecision import PitDecision
 from pitwall.strategy.plans import DRY, WORDS, StrategyPlan
 from pitwall.strategy.rejoin import FieldCar
@@ -99,50 +117,6 @@ from pitwall.strategy.weather import (
 
 if TYPE_CHECKING:
     from pitwall.setup.evaluate import Recommendation
-
-
-def thermal_window(thresholds: Mapping[str, Any], compound: int) -> tuple[float, float]:
-    cold_map = thresholds.get("tyre_inner_cold_by_compound_c", {})
-    hot_map = thresholds.get("tyre_inner_hot_by_compound_c", {})
-    cold = cold_map.get(compound, thresholds.get("tyre_inner_cold_c", 80.0))
-    hot = hot_map.get(compound, thresholds.get("tyre_inner_hot_c", 110.0))
-    return widen_window(
-        float(cold),
-        float(hot),
-        float(thresholds.get("tyre_window_min_width_c", 15.0)),
-    )
-
-
-def widen_window(cold: float, hot: float, min_width: float) -> tuple[float, float]:
-    if hot - cold < min_width:
-        centre = (cold + hot) / 2
-        half_width = min_width / 2
-        return centre - half_width, centre + half_width
-    return cold, hot
-
-
-def pressure_window(thresholds: Mapping[str, Any], compound: int) -> tuple[float, float]:
-    cold_map = thresholds.get("tyre_inner_cold_by_compound_c", {})
-    if compound not in cold_map:
-        return (
-            float(thresholds.get("pressure_window_low_c", 88.0)),
-            float(thresholds.get("pressure_window_high_c", 102.0)),
-        )
-    inset = float(thresholds.get("pressure_window_inset_c", 5.0))
-    cold, hot = thermal_window(thresholds, compound)
-    inset = min(inset, max(0.0, (hot - cold) / 4))
-    return cold + inset, hot - inset
-
-
-def spoken_lap_time(ms: float) -> str:
-    if ms <= 0 or not math.isfinite(ms):
-        return "?"
-    minutes, seconds = divmod(round(ms / 100) / 10, 60)
-    seconds_text = f"{seconds:.1f}".removesuffix(".0")
-    if minutes == 0:
-        return f"{seconds_text} seconds"
-    unit = "minute" if minutes == 1 else "minutes"
-    return f"{int(minutes)} {unit} {seconds_text} seconds"
 
 
 def snapshot_scalars(snap: Snapshot) -> dict[str, Any]:
@@ -289,6 +263,12 @@ class TyreSet:
 
 def _round50(m: float) -> float:
     return m if math.isinf(m) else round(m / 50) * 50.0
+
+
+def _half_s(seconds: float) -> float:
+    """Coarsen a spoken finish/detail gap onto a half-second grid so repeat
+    results render identically (pitwall voice warm)."""
+    return round(seconds * 2) / 2
 
 
 # session_time regression larger than this counts as a flashback/rewind.
@@ -1754,7 +1734,9 @@ class SessionState:
                     for c in pkt.cars
                 )
             ):
-                details.append(f"{car.delta_to_car_in_front_ms / 1000:.1f} to the car ahead.")
+                details.append(
+                    f"{_half_s(car.delta_to_car_in_front_ms / 1000):.1f} to the car ahead."
+                )
             behind = next((c for c in pkt.cars if c.car_position == car.car_position + 1), None)
             if (
                 behind is not None
@@ -1762,9 +1744,11 @@ class SessionState:
                 and behind.current_lap_num == car.current_lap_num
                 and behind.delta_to_car_in_front_ms > 0
             ):
-                details.append(f"{behind.delta_to_car_in_front_ms / 1000:.1f} clear behind.")
+                details.append(
+                    f"{_half_s(behind.delta_to_car_in_front_ms / 1000):.1f} clear behind."
+                )
             if self._fastest_lap is not None and self._fastest_lap[0] == self._player_idx:
-                details.append(f"Fastest lap, {self._fastest_lap[1] / 1000:.1f} seconds.")
+                details.append(f"Fastest lap, {_half_s(self._fastest_lap[1] / 1000):.1f} seconds.")
             self._finish_details = " ".join(details)
         self.delta_to_car_in_front_ms = car.delta_to_car_in_front_ms
         self.num_pit_stops = car.num_pit_stops
@@ -3230,16 +3214,7 @@ class SessionState:
         temps = inner.as_tuple()
         hot_i = max(range(4), key=lambda i: temps[i])
         low_c, high_c = pressure_window(self._thresholds, self.tyre_compound)
-        if temps[hot_i] > high_c:
-            hint = f"{WHEEL_NAMES[hot_i]} {temps[hot_i]:.0f}, off the kerbs"
-        elif min(temps) < low_c:
-            cold_i = min(range(4), key=lambda i: temps[i])
-            hint = f"{WHEEL_NAMES[cold_i]} {temps[cold_i]:.0f}, keep heat in it"
-        else:
-            hint = (
-                f"tyres in the window, fronts {(inner.fl + inner.fr) / 2:.0f}, "
-                f"rears {(inner.rl + inner.rr) / 2:.0f}"
-            )
+        hint = cool_tyre_hint_text(temps, low_c, high_c, WHEEL_NAMES)
         cool_lap = phase == "flying" and run.kind == COOL
         cool_pace_pct = self._th("cool_pace_pct", 10.0)
         ers_recharge_mode = self._th("ers_recharge_mode", -1)
@@ -3262,21 +3237,13 @@ class SessionState:
         )
         fuel_at_line = self._fuel_at_line()
         plan = run.plan
-        why = ""
-        if plan.reason == "battery":
-            why = f"Battery's {self.ers_store_pct:.0f}"
-        elif plan.reason == "tyres":
-            why = f"{WHEEL_NAMES[hot_i]}'s at {temps[hot_i]:.0f}"
-        elif plan.reason == "time":
-            why = f"{self.session_time_left / 60:.0f} minutes left"
-        elif plan.reason == "fuel":
-            why = "No fuel for another lap"
-        elif plan.reason == "flag":
-            why = "That's the flag"
-        elif plan.reason == "invalid":
-            why = "Next lap's gone too, track limits"
-        elif plan.reason == "safe":
-            why = "You're safe"
+        why = run_plan_why(
+            plan.reason,
+            ers_pct=self.ers_store_pct,
+            hot_wheel=WHEEL_NAMES[hot_i],
+            hot_temp_c=temps[hot_i],
+            minutes_left=self.session_time_left / 60,
+        )
         best_lap_sectors = self._best_lap_sectors.get(self._player_idx, (0, 0, 0))
         ref_sectors = best_lap_sectors if any(best_lap_sectors) else self._player_sectors
         out.update(
@@ -3405,10 +3372,10 @@ class SessionState:
                     continue
                 gap = offset * (rival.total_race_time + rival.penalties_time - total)
                 if gap > 0:
-                    details.append(f"{gap:.1f} {label}.")
+                    details.append(f"{_half_s(gap):.1f} {label}.")
         best = [c.best_lap_time_ms for c in cars if c.best_lap_time_ms > 0]
         if best and car.best_lap_time_ms == min(best) and best.count(min(best)) == 1:
-            details.append(f"Fastest lap, {car.best_lap_time_ms / 1000:.1f} seconds.")
+            details.append(f"Fastest lap, {_half_s(car.best_lap_time_ms / 1000):.1f} seconds.")
         return dict(final_position=car.position, final_details=" ".join(details))
 
     def _race_view(

@@ -703,10 +703,18 @@ def test_voice_warm_auto_resolves_null_and_piper(monkeypatch, capsys) -> None:  
     ("text", "templates", "expected"),
     [
         ("P5. Good start", ["P{position}. Good start"], True),
+        # Name slots stay volatile with the default driver-less vocab.
         (
             "Rival ahead, 1.2",
             ["{rival_ahead_name} ahead, {gap_ahead_s:.1f}"],
             False,
+        ),
+        ("Gap ahead 1.5", ["Gap ahead {gap_ahead_s:.1f}"], True),
+        ("Gap ahead 1.2", ["Gap ahead {gap_ahead_s:.1f}"], False),
+        (
+            "Battery 50. Keep harvesting",
+            ["Battery {ers_store_pct:.0f}. Keep harvesting"],
+            True,
         ),
         (
             "Battery 47. Keep harvesting",
@@ -715,14 +723,14 @@ def test_voice_warm_auto_resolves_null_and_piper(monkeypatch, capsys) -> None:  
         ),
         ("Box, Battery's 47", ["Box, {run_plan_why}"], False),
         ("Box, No fuel for another lap", ["Box, {run_plan_why}"], True),
-        ("He's three tenths faster", ["He's {battle_pace_behind}"], False),
+        ("He's three tenths faster", ["He's {battle_pace_behind}"], True),
         ("5 second penalty", ["{penalty_s} second penalty"], True),
         ("Radio check", ["Radio check"], True),
         ("Unknown line", ["Box {plan_spoken}"], True),
         (
             "Box Plan B",
             ["{rival_ahead_name} {gap_ahead_s:.1f}", "Box {plan_spoken}"],
-            True,
+            False,
         ),
         ("Line {x}", [], False),
     ],
@@ -731,6 +739,44 @@ def test_reusable_filters_volatile_slots(text: str, templates: list[str], expect
     from pitwall.cli.voice import _reusable
 
     assert _reusable(text, templates) is expected
+
+
+def test_reusable_uses_vocab_domains() -> None:
+    from pitwall.cli.voice import _reusable
+    from pitwall.rules.spoken import make_vocab
+
+    vocab = make_vocab(
+        drivers=("VERSTAPPEN", "NORRIS"),
+        thresholds={"track_limits_flag_warnings": 3},
+    )
+    gap = ["{rival_ahead_name} ahead, {gap_ahead_s:.1f}"]
+    assert _reusable("VERSTAPPEN ahead, 1.5", gap, vocab)
+    assert not _reusable("VERSTAPPEN ahead, 1.2", gap, vocab)
+    assert not _reusable("CUSTOM ahead, 1.5", gap, vocab)
+    assert not _reusable("VERSTAPPEN ahead, 1.5", gap)
+    limits = [
+        "{track_warning_count:.0f} for track limits. "
+        "Black-and-white warning at {th.track_limits_flag_warnings:.0f}"
+    ]
+    assert _reusable("2 for track limits. Black-and-white warning at 3", limits, vocab)
+    assert not _reusable("2 for track limits. Black-and-white warning at 4", limits, vocab)
+    assert not _reusable("2 for track limits. Black-and-white warning at 3", limits)
+    pace = ["You're {pace_delta} faster than them"]
+    assert _reusable("You're three tenths faster than them", pace, vocab)
+    assert not _reusable("You're way faster than them", pace, vocab)
+
+
+def test_print_warm_stats_reports_skips(capsys: pytest.CaptureFixture[str]) -> None:
+    from pitwall.audio.piper_tts import common_phrases
+    from pitwall.cli.voice import _print_warm_stats
+
+    stats: dict[str, object] = {}
+    common_phrases(10, stats=stats)
+    _print_warm_stats(stats)
+    out = capsys.readouterr().out
+    assert "templates expanded" in out
+    assert "candidate phrases" in out
+    assert "finish_details" in out
 
 
 def test_voice_say_uses_configured_engine_and_accepts_omnivoice(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
@@ -807,7 +853,11 @@ def test_voice_warm_replays_deduplicated_calls_against_omnivoice(
     finally:
         expected_engine.dispatcher.log.close()
     from pitwall.cli.voice import _reusable
+    from pitwall.config.loader import ConfigStore
+    from pitwall.rules.spoken import make_vocab
 
+    settings = ConfigStore().current()
+    vocab = make_vocab(drivers=settings.speech.warm_drivers, thresholds=settings.thresholds)
     rule_engine = expected_engine.rule_engine
     templates: dict[str, list[str]] = {}
     if rule_engine is not None:
@@ -820,12 +870,12 @@ def test_voice_warm_replays_deduplicated_calls_against_omnivoice(
                 *definition.say_many,
             ]
     reusable_calls = [
-        call for call in calls if _reusable(call.text, templates.get(call.rule_id, ()))
+        call for call in calls if _reusable(call.text, templates.get(call.rule_id, ()), vocab)
     ]
     dropped_calls = {
         (call.rule_id, call.text)
         for call in calls
-        if not _reusable(call.text, templates.get(call.rule_id, ()))
+        if not _reusable(call.text, templates.get(call.rule_id, ()), vocab)
     }
     dropped_texts = {text for _, text in dropped_calls}
     startup = [(text, STARTUP_PRIORITY) for _, text in STARTUP_LINES]

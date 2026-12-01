@@ -13,7 +13,8 @@ from collections.abc import Callable, Mapping
 
 from pitwall.config.models import InputSettings, MenuItemModel, MenuSettings
 from pitwall.rules.expr import ExprError, Predicate
-from pitwall.state.session import Snapshot, spoken_lap_time
+from pitwall.state.session import Snapshot
+from pitwall.strategy.pace import spoken_lap_time
 
 Answer = tuple[str, dict[str, str]]  # (case, template values)
 
@@ -282,9 +283,7 @@ def _fight(snap: Snapshot) -> Answer:
         "behind": "",
         "pos": str(snap.position),
         "laps_left": str(max(0, snap.laps_remaining)),
-        "best": spoken_lap_time(round(snap.player_best_lap_ms / 100) * 100)
-        if snap.player_best_lap_ms > 0
-        else "",
+        "best": spoken_lap_time(snap.player_best_lap_ms) if snap.player_best_lap_ms > 0 else "",
     }
     if snap.position <= 0:
         return "unknown", values

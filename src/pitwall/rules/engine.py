@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pitwall.config.models import RuleDefModel
+from pitwall.rules import spoken
 from pitwall.rules.expr import (
     Predicate,
     TrackedNamespace,
@@ -44,14 +45,19 @@ def _jsonable(value: Any) -> Any:
 
 class _WithRepeat(dict[str, Any]):
     """Format mapping: the predicate namespace plus `repeat`, the number of
-    times this call triggered inside its repeat window (1 = first time)."""
+    times this call triggered inside its repeat window (1 = first time).
+    `quantize` buckets numeric slots so spoken text lands on warm-cacheable
+    values; briefs stay raw."""
 
-    def __init__(self, ns: Mapping[str, Any], repeat: int) -> None:
+    def __init__(self, ns: Mapping[str, Any], repeat: int, *, quantize: bool = True) -> None:
         super().__init__(repeat=repeat)
         self._ns = ns
+        self._quantize = quantize
 
     def __missing__(self, key: str) -> Any:
         value = self._ns[key]
+        if self._quantize:
+            value = spoken.quantize(key, value)
         return _OneDecimal(value) if type(value) is float else value
 
 
@@ -259,7 +265,7 @@ class RuleEngine:
             _, pool = rule.phrases.pool(1, severity)
             template = pool[0] if pool else ""
         try:
-            rendered = template.format_map(_WithRepeat(ns, 1))
+            rendered = template.format_map(_WithRepeat(ns, 1, quantize=True))
         except Exception as exc:  # noqa: BLE001 - broken templates use their source text
             self._note_error(rule, "format_error", exc)
             rendered = template
@@ -281,7 +287,7 @@ class RuleEngine:
         brief = ""
         if d.brief:
             try:
-                brief = d.brief.format_map(_WithRepeat(ns, 1))
+                brief = d.brief.format_map(_WithRepeat(ns, 1, quantize=False))
             except Exception as exc:  # noqa: BLE001 - broken briefs use their source text
                 self._note_error(rule, "brief_error", exc)
                 brief = d.brief
@@ -386,14 +392,14 @@ class RuleEngine:
             tier_priority = d.severity[severity - 1].priority if severity else None
             priority = tier_priority or d.priority
             try:
-                text = template.format_map(_WithRepeat(ns, repeat))
+                text = template.format_map(_WithRepeat(ns, repeat, quantize=True))
             except Exception as exc:  # noqa: BLE001 - broken templates use their source text
                 self._note_error(rule, "format_error", exc)
                 text = template
             brief = ""
             if d.brief:
                 try:
-                    brief = d.brief.format_map(_WithRepeat(ns, repeat))
+                    brief = d.brief.format_map(_WithRepeat(ns, repeat, quantize=False))
                 except Exception as exc:  # noqa: BLE001 - broken briefs use their source text
                     self._note_error(rule, "brief_error", exc)
                     brief = d.brief

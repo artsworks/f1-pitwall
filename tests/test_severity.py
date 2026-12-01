@@ -23,7 +23,7 @@ def _engine() -> RuleEngine:
 def test_severity_tier_swaps_phrase_and_priority() -> None:
     e = _engine()
     (c,) = e.evaluate(Snapshot(now=0.0, gap_behind_s=0.8)).candidates
-    assert (c.text, c.priority) == ("Car behind, 0.8", 3)
+    assert (c.text, c.priority) == ("Car behind, 1.0", 3)
     e.evaluate(Snapshot(now=1.0, gap_behind_s=5.0))
     (c,) = e.evaluate(Snapshot(now=2.0, gap_behind_s=0.2)).candidates
     assert (c.text, c.priority) == ("He's on you!", 1)

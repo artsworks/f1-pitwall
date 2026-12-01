@@ -114,7 +114,7 @@ def test_sc_negative_delta_fires_once_with_value(tmp_path: Path) -> None:
     delta_calls = [call for call in calls if call.rule_id == "sc_delta_negative"]
 
     assert len(delta_calls) == 1
-    assert "-0.6" in delta_calls[0].text
+    assert "-0.5" in delta_calls[0].text
 
 
 def test_sc_delta_warning_requires_negative_delta_during_neutralisation(tmp_path: Path) -> None:

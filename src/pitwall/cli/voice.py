@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import re
+import sqlite3
 import string
 import sys
 import tempfile
@@ -10,10 +12,14 @@ import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from pitwall.audio.dispatcher import Call
 from pitwall.config.loader import ConfigStore
 from pitwall.config.paths import storage_path
+
+if TYPE_CHECKING:
+    from pitwall.rules import spoken
 
 _MEASURED_WORDS = frozenset({"battle_pace_ahead", "battle_pace_behind", "pace_delta"})
 _INTEGER = re.compile(r"-?\d+")
@@ -28,10 +34,27 @@ def _volatile_slot(name: str, spec: str, value: str) -> bool:
     )
 
 
-def _reusable(text: str, templates: Sequence[str]) -> bool:
-    """Return whether a rendered line can be reused across sessions."""
+def _reusable(text: str, templates: Sequence[str], vocab: spoken.Vocab | None = None) -> bool:
+    """Return whether a rendered line can be reused across sessions.
+
+    Slots with a spoken `domain` are reusable only when the captured value is
+    a domain member; slots without one keep the volatile heuristics."""
+    from pitwall.rules import spoken
+
     if "{" in text:
         return False
+    vocab = vocab if vocab is not None else spoken.make_vocab()
+    domains: dict[tuple[str, str], frozenset[str] | None] = {}
+
+    def volatile(name: str, spec: str, value: str) -> bool:
+        key = (name, spec)
+        if key not in domains:
+            words = spoken.domain(name, spec, vocab)
+            domains[key] = frozenset(words) if words else None
+        rendered = domains[key]
+        if rendered is not None:
+            return value not in rendered
+        return _volatile_slot(name, spec, value)
 
     matched = False
     formatter = string.Formatter()
@@ -54,7 +77,7 @@ def _reusable(text: str, templates: Sequence[str]) -> bool:
             continue
         matched = True
         if all(
-            not _volatile_slot(name, spec, value)
+            not volatile(name, spec, value)
             for (name, spec), value in zip(fields, match.groups(), strict=True)
         ):
             return True
@@ -161,6 +184,21 @@ def _voice_piper(action: str, names: list[str]) -> int:
     return 0
 
 
+def _fired_rule_counts(db_path: Path) -> dict[str, int]:
+    """Return historical fired-call counts per rule_id from SQLite, or {}."""
+    if not db_path.is_file():
+        return {}
+    try:
+        uri = f"{db_path.resolve().as_uri()}?mode=ro"
+        with contextlib.closing(sqlite3.connect(uri, uri=True)) as con:
+            rows = con.execute(
+                "SELECT rule_id, COUNT(*) FROM calls WHERE outcome = 'fired' GROUP BY rule_id"
+            ).fetchall()
+    except sqlite3.Error:
+        return {}
+    return {str(rule_id): int(count) for rule_id, count in rows if rule_id}
+
+
 def _voice_warm(args: argparse.Namespace) -> int:
     from pitwall.audio.piper_tts import common_phrases
     from pitwall.audio.speaker import (
@@ -170,9 +208,12 @@ def _voice_warm(args: argparse.Namespace) -> int:
         WarmableSpeaker,
         auto_engine,
     )
+    from pitwall.rules import spoken
 
     settings = ConfigStore().current()
     speech = settings.speech
+    vocab = spoken.make_vocab(drivers=speech.warm_drivers, thresholds=settings.thresholds)
+    stats: dict[str, Any] = {}
     engine = args.engine if args.engine != "auto" else speech.engine
     if engine == "auto":
         engine = auto_engine(speech)
@@ -226,13 +267,13 @@ def _voice_warm(args: argparse.Namespace) -> int:
             dropped_texts = {
                 call.text
                 for call in calls
-                if not _reusable(call.text, templates.get(call.rule_id, ()))
+                if not _reusable(call.text, templates.get(call.rule_id, ()), vocab)
             }
             replay_phrases = sorted(
                 {
                     (call.text, call.priority)
                     for call in calls
-                    if _reusable(call.text, templates.get(call.rule_id, ()))
+                    if _reusable(call.text, templates.get(call.rule_id, ()), vocab)
                 },
                 key=lambda phrase: (phrase[1], phrase[0]),
             )
@@ -249,7 +290,18 @@ def _voice_warm(args: argparse.Namespace) -> int:
             ]
             if settings.menu.speak_on_scroll:
                 extra.extend((item.label, 1) for item in settings.menu.items)
-            phrases = common_phrases(speech.warm_phrases, extra)
+            rule_counts = (
+                _fired_rule_counts(Path(settings.persistence.path).expanduser())
+                if settings.persistence.enabled
+                else {}
+            )
+            phrases = common_phrases(
+                speech.warm_phrases,
+                extra,
+                vocab=vocab,
+                stats=stats,
+                rule_counts=rule_counts,
+            )
         if args.replay and dropped_texts:
             print(f"voice warm: skipped {len(dropped_texts)} lines with names or measured values")
         tty = sys.stderr.isatty()
@@ -292,6 +344,13 @@ def _voice_warm(args: argparse.Namespace) -> int:
                 sys.stderr.write("\n")
             raise
         print(f"cached {count} phrases for {speaker.name}")
+        if args.stats:
+            if args.replay:
+                print(
+                    "voice warm: --stats covers template expansion, nothing to report for --replay"
+                )
+            else:
+                _print_warm_stats(stats)
         if engine == "omnivoice":
             from pitwall.audio.omnivoice_tts import render_stats_summary
 
@@ -302,6 +361,33 @@ def _voice_warm(args: argparse.Namespace) -> int:
         return 0
     finally:
         speaker.close()
+
+
+def _print_warm_stats(stats: dict[str, Any]) -> None:
+    """`pitwall voice warm --stats`: per-rule and per-slot expansion coverage."""
+    print(
+        f"voice warm stats: {stats['expanded']} templates expanded, "
+        f"{stats['skipped']} skipped ({stats['missing_domain']} missing domain, "
+        f"{stats['over_cap']} over cap), {stats['phrases']} candidate phrases, "
+        f"{stats['truncated']} cut by the limit"
+    )
+    skipped = [
+        (rule_id, counts) for rule_id, counts in sorted(stats["rules"].items()) if counts["skipped"]
+    ]
+    if skipped:
+        print("rules with skipped templates:")
+        for rule_id, counts in skipped:
+            print(
+                f"  {rule_id}: {counts['skipped']} skipped "
+                f"({counts['missing_domain']} missing domain, {counts['over_cap']} over cap)"
+            )
+    blockers = [
+        (name, counts) for name, counts in sorted(stats["slots"].items()) if counts["blocked"]
+    ]
+    if blockers:
+        print("slots blocking expansion:")
+        for name, counts in blockers:
+            print(f"  {name}: blocked {counts['blocked']} of {counts['templates']} templates")
 
 
 def _voice_channel(action: str, args: argparse.Namespace) -> int:

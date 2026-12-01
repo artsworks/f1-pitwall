@@ -74,7 +74,7 @@ def test_mistakes_text() -> None:
     assert mistakes_text(clean, (19_200, 39_700, 15_600)) == ""
     assert (
         mistakes_text(clean, (19_200, 39_700, 15_600), sector_loss_call_ms=50.0)
-        == "0.1 lost in sector 3 to your best"
+        == "under half a second lost in sector 3 to your best"
     )
 
     lap_vs_theo = HotLap(75_400, 19_200, 39_700, 15_600, 50.0, 2.0, 0, 0, False)
@@ -88,7 +88,7 @@ def test_mistakes_text() -> None:
     )
     assert (
         mistakes_text(lap_vs_theo, best_lap_s, theoretical_best_s=theo_best_s, mode=aggr_mode)
-        == "0.2 lost in sector 2 to your best"
+        == "under half a second lost in sector 2 to your best"
     )
 
 
@@ -98,13 +98,13 @@ def test_mistakes_text() -> None:
         pytest.param(
             (20_050, 40_000, 15_000),
             50,
-            "0.1 lost in sector 1 to your best",
+            "under half a second lost in sector 1 to your best",
             id="50-ms-loss-at-gate",
         ),
         pytest.param(
             (20_030, 40_000, 15_000),
             20,
-            "under a tenth lost in sector 1 to your best",
+            "under half a second lost in sector 1 to your best",
             id="30-ms-loss",
         ),
         pytest.param(
@@ -116,7 +116,7 @@ def test_mistakes_text() -> None:
         pytest.param(
             (20_140, 40_000, 15_000),
             100,
-            "0.1 lost in sector 1 to your best",
+            "under half a second lost in sector 1 to your best",
             id="140-ms-loss",
         ),
     ],
@@ -524,8 +524,8 @@ def test_cool_lap_coaching_rules() -> None:
     assert {"cool_status", "cool_vs_pole", "cool_mistakes"} <= set(ids)
 
     assert ids["cool_vs_pole"] in (
-        "2.2 to pole. Most in sector 2, 1.9",
-        "2.2 to pole. Sector 2, 1.9",
+        "2.0 to pole. Most in sector 2, 2.0",
+        "2.0 to pole. Sector 2, 2.0",
     )
     ids = _ids(
         _qsnap(

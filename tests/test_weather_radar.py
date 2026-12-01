@@ -137,7 +137,7 @@ def test_rain_heads_up_uses_nearest_qualifying_forecast(tmp_path) -> None:
     assert "weather_to_inter" not in fired
     text = _fired_row(rows, "weather_rain_soon").get("text", "")
     assert text.startswith("Rain expected in")
-    assert "45 percent" in text
+    assert "40 percent" in text
 
 
 @pytest.mark.parametrize(
@@ -355,7 +355,7 @@ def test_track_wetter_uses_clean_field_lap_pairs(tmp_path) -> None:
     assert "track_drier" not in fired
     assert "tyre_switch" not in fired
     call = next(call for call in calls if call.rule_id == "track_wetter")
-    assert "2.0 seconds" in call.text
+    assert "2 seconds" in call.text
 
 
 @pytest.mark.replay

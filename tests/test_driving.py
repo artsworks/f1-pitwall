@@ -597,7 +597,7 @@ def test_out_lap_gap_calls() -> None:
         "dist_to_line_m": 500.0,
     }
     tow = _texts(_engine(), **base, traffic_ahead_kind="flying", traffic_ahead_s=1.2)
-    assert "prep_tow" in tow and "1.2" in tow["prep_tow"]
+    assert "prep_tow" in tow and "1.0" in tow["prep_tow"]
     slow = _texts(_engine(), **base, traffic_ahead_kind="out_lap", traffic_ahead_s=2.0)
     assert "prep_traffic_ahead" in slow and "prep_tow" not in slow
     dirty = _texts(_engine(), **base, traffic_ahead_kind="flying", traffic_ahead_s=0.4)
@@ -627,7 +627,7 @@ def test_slow_car_ahead_on_hot_lap() -> None:
         traffic_ahead_closing_s=3.0,
         traffic_ahead_m=220.0,
     )
-    assert "slow_car_ahead" in warn and "220" in warn["slow_car_ahead"]
+    assert "slow_car_ahead" in warn and "200" in warn["slow_car_ahead"]
     # A flying-lap status alone does not identify a slow car.
     assert "slow_car_ahead" not in _texts(
         _engine(), **base, traffic_ahead_state="flying", traffic_ahead_closing_s=3.0
