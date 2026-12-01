@@ -13,6 +13,35 @@ The release workflow writes entries after 0.1.0 from the Conventional Commit PR 
 
 <!-- version list -->
 
+## v0.64.0 (2026-12-01)
+
+### Bug Fixes
+
+- **voice**: Refine spoken quantization, restore callout precision, and fix WavSpeaker test races
+  ([#204](https://github.com/artsworks/f1-pitwall/pull/204),
+  [`3b42e61`](https://github.com/artsworks/f1-pitwall/commit/3b42e61d36e925559d487fc7b210df039bfe43bc))
+
+### Features
+
+- **audio**: Add speech normalization, padding, and Kokoro prosody wrapper
+  ([#204](https://github.com/artsworks/f1-pitwall/pull/204),
+  [`3b42e61`](https://github.com/artsworks/f1-pitwall/commit/3b42e61d36e925559d487fc7b210df039bfe43bc))
+
+- **voice**: Optimize spoken quantization and warm budget under 1500
+  ([#204](https://github.com/artsworks/f1-pitwall/pull/204),
+  [`3b42e61`](https://github.com/artsworks/f1-pitwall/commit/3b42e61d36e925559d487fc7b210df039bfe43bc))
+
+- **voice**: Quantize spoken slots and expand cacheable warm phrases
+  ([#203](https://github.com/artsworks/f1-pitwall/pull/203),
+  [`48313a2`](https://github.com/artsworks/f1-pitwall/commit/48313a2333dc52cf463b1dd6c4a5d11382769d2c))
+
+### Performance Improvements
+
+- **ci**: Fix fuel_target expectation and optimize test-fast and test-replay
+  ([#204](https://github.com/artsworks/f1-pitwall/pull/204),
+  [`3b42e61`](https://github.com/artsworks/f1-pitwall/commit/3b42e61d36e925559d487fc7b210df039bfe43bc))
+
+
 ## v0.63.1 (2026-12-01)
 
 ### Bug Fixes
