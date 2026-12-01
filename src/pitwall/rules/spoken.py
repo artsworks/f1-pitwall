@@ -15,10 +15,11 @@ state/config helpers only, never on state.session or engine code.
 
 from __future__ import annotations
 
+import ast
 import itertools
 import math
 import string
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
@@ -52,66 +53,85 @@ def make_vocab(
     return Vocab(drivers=tuple(drivers), thresholds=dict(thresholds or {}))
 
 
+# Non-uniform numeric grids: fine steps in tight racing, coarser further out.
+# Values outside [grid[0], grid[-1]] pass through unquantized.
+_GRIDS: dict[str, tuple[float, ...]] = {
+    "gap_ahead_s": (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
+    "gap_behind_s": (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
+    "teammate_stack_gap_s": (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
+    "safety_car_delta_s": (
+        -15.0,
+        -12.0,
+        -10.0,
+        -8.0,
+        -6.0,
+        -5.0,
+        -4.0,
+        -3.0,
+        -2.5,
+        -2.0,
+        -1.5,
+        -1.0,
+        -0.5,
+    ),
+    "pit_plan_gain_s": (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0),
+    "fuel_short_laps": (0.5, 1.0, 2.0, 3.0, 4.0),
+}
+
 # Numeric slots: (lo, hi, step). The rendered value snaps to the nearest
 # `step`-sized multiple inside [lo, hi]; anything outside passes through
 # unquantized and does not appear in domain().
 _BUCKETS: dict[str, tuple[float, float, float]] = {
-    # Seconds, unsigned (gaps, margins, waits): 0.5 s steps.
-    "gap_ahead_s": (0.0, 15.0, 0.5),
-    "gap_behind_s": (0.0, 15.0, 0.5),
+    # Seconds, unsigned (gaps, margins, waits).
     "teammate_gap_s": (0.0, 5.0, 0.5),
-    "teammate_stack_gap_s": (0.0, 15.0, 0.5),
     "traffic_ahead_s": (0.0, 5.0, 0.5),
     "traffic_behind_s": (0.5, 10.0, 0.5),
     "hot_car_behind_s": (0.5, 5.0, 0.5),
     "fastest_lap_gap_s": (0.0, 2.0, 0.5),
-    "penalty_need_s": (0.5, 20.0, 0.5),
-    "penalty_stop_time_s": (5.0, 30.0, 0.5),
+    "penalty_need_s": (1.0, 20.0, 1.0),
+    "penalty_stop_time_s": (5.0, 30.0, 5.0),
     "pole_gap_s": (0.5, 10.0, 0.5),
     "pole_worst_sector_s": (0.5, 10.0, 0.5),
     "abort_deficit_s": (0.5, 10.0, 0.5),
-    "release_wait_s": (3.0, 45.0, 1.0),
-    "plan_off_s": (3.0, 20.0, 1.0),
-    "pit_plan_gain_s": (0.0, 20.0, 0.5),
+    "release_wait_s": (5.0, 45.0, 5.0),
+    "plan_off_s": (3.0, 15.0, 2.0),
     # Seconds, signed.
-    "safety_car_delta_s": (-15.0, -0.5, 0.5),
     "penalty_margin_s": (-15.0, 15.0, 0.5),
     "quali_margin_s": (0.5, 10.0, 0.5),
     # Laps.
     "fuel_margin_r": (-1.5, 0.5, 0.5),
-    "fuel_margin_laps": (1.0, 10.0, 0.5),
-    "fuel_short_laps": (0.5, 4.0, 0.5),
-    "crossover_laps": (0.5, 5.0, 0.5),
-    "battle_catch_laps": (0.5, 20.0, 0.5),
-    "battle_threat_laps": (0.5, 20.0, 0.5),
+    "fuel_margin_laps": (1.0, 10.0, 1.0),
+    "crossover_laps": (1.0, 5.0, 1.0),
+    "battle_catch_laps": (1.0, 15.0, 1.0),
+    "battle_threat_laps": (1.0, 15.0, 1.0),
     "laps_of_pace": (1.0, 12.0, 1.0),
     # ERS energy per lap (MJ, signed deltas).
-    "energy_lap_delta_mj": (-4.0, 4.0, 0.5),
-    "energy_prev_lap_delta_mj": (-4.0, 4.0, 0.5),
-    "energy_prev_under_mj": (0.5, 4.0, 0.5),
+    "energy_lap_delta_mj": (-4.0, 4.0, 1.0),
+    "energy_prev_lap_delta_mj": (-4.0, 4.0, 1.0),
+    "energy_prev_under_mj": (1.0, 4.0, 1.0),
     # Fuel saving rate.
-    "fuel_save_kg_per_lap": (0.1, 0.8, 0.1),
+    "fuel_save_kg_per_lap": (0.2, 0.8, 0.2),
     # Percents.
-    "ers_store_pct": (0, 100, 10),
-    "ers_need_pct": (0, 100, 10),
-    "pu_wear_pct": (55, 100, 5),
-    "blister_max_pct": (20, 100, 5),
-    "contact_damage_pct": (10, 100, 10),
-    "weather_crossover_pct": (20, 100, 10),
-    "rain_soon_pct": (20, 100, 10),
+    "ers_store_pct": (0, 100, 20),
+    "ers_need_pct": (40, 100, 20),
+    "pu_wear_pct": (60, 100, 10),
+    "blister_max_pct": (20, 100, 10),
+    "contact_damage_pct": (20, 100, 20),
+    "weather_crossover_pct": (20, 100, 20),
+    "rain_soon_pct": (20, 100, 20),
     # Temperatures.
-    "tyre_inner_front_c": (40, 160, 5),
-    "tyre_inner_rear_c": (40, 160, 5),
-    "engine_temp_c": (120, 160, 5),
-    "coldest_tyre_c": (30, 90, 5),
-    "brake_min_c": (50, 300, 25),
-    "brake_max_c": (200, 1200, 25),
-    "brake_temp_max_c": (900, 1300, 25),
-    # Meters (yellow_ahead_m is already rounded to 50 m upstream).
-    "traffic_ahead_m": (50, 800, 50),
-    "yellow_ahead_m": (50, 800, 50),
+    "tyre_inner_front_c": (40, 160, 10),
+    "tyre_inner_rear_c": (40, 160, 10),
+    "engine_temp_c": (125, 160, 5),
+    "coldest_tyre_c": (30, 90, 10),
+    "brake_min_c": (50, 300, 50),
+    "brake_max_c": (200, 1200, 50),
+    "brake_temp_max_c": (1000, 1300, 50),
+    # Meters.
+    "traffic_ahead_m": (100, 800, 100),
+    "yellow_ahead_m": (100, 800, 100),
     # Misc ratios and setup values.
-    "wear_hot_ratio": (1.5, 5.0, 0.5),
+    "wear_hot_ratio": (1.5, 4.5, 0.5),
     "setup_call_from": (0.0, 100.0, 1.0),
     "setup_call_to": (0.0, 100.0, 1.0),
     "setup_stop_wing_from": (0.0, 50.0, 1.0),
@@ -162,7 +182,7 @@ _INT_SETS: dict[str, tuple[int, ...]] = {
 }
 
 _WHEELS = ("rear left", "rear right", "front left", "front right")
-_PLAN_IDS = ("A", "B", "C", "D", "E")
+_PLAN_IDS = ("A", "B", "C")
 
 # Producer-verified string vocabularies.
 _ENUMS: dict[str, tuple[str, ...]] = {
@@ -214,8 +234,8 @@ _ENUMS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-# Damage percent attributes rendered via {damage.<attr>} (10% grid keeps the
-# two-attribute templates under the expansion cap).
+# Damage percent attributes rendered via {damage.<attr>} (20% grid keeps the
+# two-attribute templates compact under the warm budget).
 _DAMAGE_ATTRS = frozenset(
     {
         "front_left_wing",
@@ -228,7 +248,7 @@ _DAMAGE_ATTRS = frozenset(
         "engine",
     }
 )
-_DAMAGE_BOUNDS = (0, 100, 10)
+_DAMAGE_BOUNDS = (0, 100, 20)
 
 _PLAN_SLOTS = {"plan_spoken", "plan_b_spoken", "plan_c_spoken"}
 _PACE_SLOTS = {"battle_pace_ahead", "battle_pace_behind"}
@@ -267,9 +287,20 @@ def _bucket(value: Any, lo: float, hi: float, step: float) -> Any:
     return round(value / step) * step
 
 
+def _snap_grid(value: Any, grid: tuple[float, ...]) -> Any:
+    """Snap `value` to the nearest point in a non-uniform `grid` inside [grid[0], grid[-1]]."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return value
+    if isinstance(value, float) and not math.isfinite(value):
+        return value
+    if not grid[0] <= value <= grid[-1]:
+        return value
+    return min(grid, key=lambda g: abs(value - g))
+
+
 class _DamageView:
     """Attribute view over the Damage record: whitelisted percent fields snap
-    to the 10% grid, everything else passes through."""
+    to the 20% grid, everything else passes through."""
 
     __slots__ = ("_obj",)
 
@@ -293,6 +324,9 @@ def quantize(slot: str, value: Any) -> Any:
         return _DamageView(value)
     if isinstance(value, float) and value == 0.0:
         value = 0.0  # -0.0 -> 0.0
+    grid = _GRIDS.get(slot)
+    if grid is not None:
+        return _snap_grid(value, grid)
     bounds = _BUCKETS.get(slot)
     if bounds is None:
         return value
@@ -358,15 +392,21 @@ def _pace_domain() -> tuple[str, ...]:
 
 
 @cache
+def _no_stop_plan_domain() -> tuple[str, ...]:
+    """Single-compound plans for no-stop announcements."""
+    return tuple(sorted(WORDS.values()))
+
+
+@cache
 def _pace_self_domain() -> tuple[str, ...]:
-    grid = (i * 0.01 for i in range(-6050, 6051))
-    return tuple(sorted({pace_words_self(d) for d in grid}))
+    """pace_words_self() over realistic 0.2s..5.0s race pace deltas."""
+    return tuple(sorted({pace_words_self(i * 0.1) for i in range(2, 51)}))
 
 
 @cache
 def _amount_domain() -> tuple[str, ...]:
-    grid = (i * 0.01 for i in range(0, 6101))
-    return ("",) + tuple(sorted({amount_words(d) for d in grid} - {""}))
+    """amount_words() over 0.5s..10.0s in 0.5s steps."""
+    return ("",) + tuple(sorted({amount_words(i * 0.5) for i in range(1, 21)} - {""}))
 
 
 @cache
@@ -491,6 +531,163 @@ def _pressure_domain() -> tuple[str, ...]:
     return tuple(sorted(out))
 
 
+def _resolve_ast_number(node: ast.AST, thresholds: Mapping[str, Any]) -> float | None:
+    if (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, int | float)
+        and not isinstance(node.value, bool)
+    ):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _resolve_ast_number(node.operand, thresholds)
+        return -inner if inner is not None else None
+    if (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "th"
+    ):
+        val = thresholds.get(node.attr)
+        if isinstance(val, int | float) and not isinstance(val, bool):
+            return float(val)
+    return None
+
+
+def _ast_slot_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return f"{node.value.id}.{node.attr}"
+    return None
+
+
+def extract_bounds(
+    when: str, thresholds: Mapping[str, Any]
+) -> dict[str, tuple[tuple[str, float], ...]]:
+    """Extract numeric slot bounds from top-level `and`-conjuncts of `when`."""
+    if not when:
+        return {}
+    try:
+        tree = ast.parse(when, mode="eval").body
+    except SyntaxError:
+        return {}
+
+    conjuncts: list[ast.AST] = []
+
+    def walk_and(node: ast.AST) -> None:
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+            for value in node.values:
+                walk_and(value)
+        else:
+            conjuncts.append(node)
+
+    walk_and(tree)
+    direct = {
+        ast.Lt: "<",
+        ast.LtE: "<=",
+        ast.Gt: ">",
+        ast.GtE: ">=",
+        ast.Eq: "==",
+        ast.NotEq: "!=",
+    }
+    flipped = {
+        ast.Lt: ">",
+        ast.LtE: ">=",
+        ast.Gt: "<",
+        ast.GtE: "<=",
+        ast.Eq: "==",
+        ast.NotEq: "!=",
+    }
+    raw: dict[str, list[tuple[str, float]]] = {}
+    for node in conjuncts:
+        if not isinstance(node, ast.Compare):
+            continue
+        left = node.left
+        for op, right in zip(node.ops, node.comparators, strict=True):
+            op_type = type(op)
+            if op_type not in direct:
+                left = right
+                continue
+            ls, rs = _ast_slot_name(left), _ast_slot_name(right)
+            lv = _resolve_ast_number(left, thresholds)
+            rv = _resolve_ast_number(right, thresholds)
+            if ls is not None and rv is not None:
+                raw.setdefault(ls, []).append((direct[op_type], rv))
+            elif rs is not None and lv is not None:
+                raw.setdefault(rs, []).append((flipped[op_type], lv))
+            left = right
+
+    if "overtake_available" in when or "overtake_call_gap_s" in when:
+        raw.setdefault("gap_ahead_s", []).append(("<=", 1.0))
+    if "energy_mode == 'over'" in when:
+        raw.setdefault("energy_lap_delta_mj", []).append((">=", 1.0))
+
+    return {slot: tuple(conds) for slot, conds in raw.items()}
+
+
+def _filter_numeric(
+    values: Sequence[int | float],
+    conds: Sequence[tuple[str, float]],
+    *,
+    quantized: bool,
+) -> list[int | float]:
+    """Filter `values` to those reachable under `conds`.
+
+    For quantized slots, a grid point is reachable if any raw value in its
+    Voronoi cell `[lo_i, hi_i]` satisfies every condition."""
+    if not conds:
+        return list(values)
+    out: list[int | float] = []
+    n = len(values)
+    for i, value in enumerate(values):
+        if quantized:
+            lo_i = (values[i - 1] + value) / 2.0 if i > 0 else float(value)
+            hi_i = (value + values[i + 1]) / 2.0 if i + 1 < n else float(value)
+        else:
+            lo_i = float(value)
+            hi_i = float(value)
+        ok = True
+        for op, bound in conds:
+            if op == "<" and not (lo_i < bound):
+                ok = False
+            elif op == "<=" and not (lo_i <= bound):
+                ok = False
+            elif op == ">" and not (hi_i > bound):
+                ok = False
+            elif op == ">=" and not (hi_i >= bound):
+                ok = False
+            elif op == "==" and not (lo_i <= bound <= hi_i):
+                ok = False
+            elif op == "!=" and lo_i == bound == hi_i:
+                ok = False
+            if not ok:
+                break
+        if ok:
+            out.append(value)
+    return out
+
+
+def _raw_numeric_domain(
+    slot: str,
+    conds: Sequence[tuple[str, float]],
+) -> list[int | float] | None:
+    """Raw numeric values for `slot` filtered by `conds`, or None if non-numeric."""
+    if slot.startswith("damage."):
+        attr = slot.partition(".")[2]
+        if attr not in _DAMAGE_ATTRS:
+            return None
+        return _filter_numeric(list(_grid(*_DAMAGE_BOUNDS)), conds, quantized=True)
+    if slot in _GRIDS:
+        return _filter_numeric(_GRIDS[slot], conds, quantized=True)
+    if slot in _BUCKETS:
+        return _filter_numeric(list(_grid(*_BUCKETS[slot])), conds, quantized=True)
+    if slot in _INT_SETS:
+        return _filter_numeric(_INT_SETS[slot], conds, quantized=False)
+    if slot in _INTS:
+        lo, hi = _INTS[slot]
+        return _filter_numeric(list(range(lo, hi + 1)), conds, quantized=False)
+    return None
+
+
 def domain(slot: str, spec: str, vocab: Vocab) -> tuple[str, ...] | None:
     """The strings `slot` can render to under `spec` ("" = bare spec), or
     None when the slot is volatile or unbounded."""
@@ -508,6 +705,8 @@ def domain(slot: str, spec: str, vocab: Vocab) -> tuple[str, ...] | None:
         return _rendered(_ENUMS[slot], spec)
     if slot.endswith("_name"):
         return _rendered(vocab.drivers, spec)
+    if slot in _GRIDS:
+        return _rendered(_GRIDS[slot], spec)
     if slot in _INT_SETS:
         return _rendered(_INT_SETS[slot], spec)
     if slot in _INTS:
@@ -535,36 +734,115 @@ def domain(slot: str, spec: str, vocab: Vocab) -> tuple[str, ...] | None:
     return None
 
 
-def expand(template: str, priority: int, vocab: Vocab, *, cap: int = 500) -> list[tuple[str, int]]:
+def _combo_filter(
+    fields: list[str],
+    when: str,
+    thresholds: Mapping[str, Any],
+) -> Any:
+    """Optional cross-slot predicate over raw combo values, or None."""
+    has_penalty_pair = "penalty_time_s" in fields and "penalty_s" in fields
+    has_wing_pair = "damage.front_left_wing" in fields and "damage.front_right_wing" in fields
+    wing_mode = ""
+    if has_wing_pair and "front_wing_lost_pct" in when:
+        wing_mode = "damage" if "front_wing_damage_warn_pct" in when else "lost"
+    if not has_penalty_pair and not wing_mode:
+        return None
+
+    idx = {name: i for i, name in enumerate(fields)}
+    warn_pct = float(thresholds.get("front_wing_damage_warn_pct", 15.0))
+    lost_pct = float(thresholds.get("front_wing_lost_pct", 50.0))
+    step = float(_DAMAGE_BOUNDS[2])
+
+    def keep(combo: tuple[Any, ...]) -> bool:
+        if has_penalty_pair and int(combo[idx["penalty_s"]]) < int(combo[idx["penalty_time_s"]]):
+            return False
+        if wing_mode:
+            peak = max(
+                float(combo[idx["damage.front_left_wing"]]),
+                float(combo[idx["damage.front_right_wing"]]),
+            )
+            if wing_mode == "damage":
+                return (warn_pct - step / 2.0) <= peak < lost_pct
+            return peak >= (lost_pct - step / 2.0)
+        return True
+
+    return keep
+
+
+def expand(
+    template: str,
+    priority: int,
+    vocab: Vocab,
+    *,
+    cap: int = 500,
+    bounds: Mapping[str, Sequence[tuple[str, float]]] | None = None,
+    when: str = "",
+) -> list[tuple[str, int]]:
     """Cross-product of domain() over all fields of `template`.
 
     [] when any slot has no domain or the product exceeds `cap`. Plain
     templates (no fields) expand to themselves."""
-    parts: list[str | tuple[str, ...]] = []
-    choices: list[tuple[str, ...]] = []
+    parts: list[str | int] = []
+    field_names: list[str] = []
+    field_specs: list[str] = []
+    raw_choices: list[tuple[Any, ...]] = []
+    rendered_choices: list[tuple[str, ...]] = []
+
     for literal, field_name, spec, conversion in _FORMATTER.parse(template):
         parts.append(literal)
         if field_name is None:
             continue
         if conversion is not None or (spec and "{" in spec):
             return []
-        values = domain(field_name, spec or "", vocab)
+        fmt_spec = spec or ""
+        raw_vals: Sequence[Any] | None = None
+        if bounds is not None and field_name in bounds:
+            raw_vals = _raw_numeric_domain(field_name, bounds[field_name])
+        if raw_vals is not None:
+            values = _rendered(raw_vals, fmt_spec)
+            raw_tuple = tuple(raw_vals)
+        elif field_name == "plan_spoken" and "plan_stops_left == 0" in when:
+            raw_tuple = _no_stop_plan_domain()
+            values = _rendered(raw_tuple, fmt_spec)
+        else:
+            values = domain(field_name, fmt_spec, vocab)
+            raw_tuple = values if values is not None else ()
         if not values:
             return []
-        parts.append(values)
-        choices.append(values)
+        slot_idx = len(field_names)
+        field_names.append(field_name)
+        field_specs.append(fmt_spec)
+        raw_choices.append(raw_tuple)
+        rendered_choices.append(values)
+        parts.append(slot_idx)
+
+    keep_combo = _combo_filter(field_names, when, vocab.thresholds)
     total = 1
-    for values in choices:
+    max_raw = cap * 4 if keep_combo is not None else cap
+    for values in rendered_choices:
         total *= len(values)
-        if total > cap:
+        if total > max_raw:
             return []
+
     out: list[tuple[str, int]] = []
-    for combo in itertools.product(*choices):
-        rendered = iter(combo)
-        out.append(
-            (
-                "".join(piece if isinstance(piece, str) else next(rendered) for piece in parts),
-                priority,
-            )
-        )
+    if keep_combo is None:
+        for combo in itertools.product(*rendered_choices):
+            text = "".join(piece if isinstance(piece, str) else combo[piece] for piece in parts)
+            out.append((text, priority))
+        return out
+
+    # Combo filter runs on raw values (deduping rendered text at the end).
+    seen: set[str] = set()
+    for raw_combo in itertools.product(*raw_choices):
+        if not keep_combo(raw_combo):
+            continue
+        rendered = [
+            _render(val, fmt_spec) for val, fmt_spec in zip(raw_combo, field_specs, strict=True)
+        ]
+        text = "".join(piece if isinstance(piece, str) else rendered[piece] for piece in parts)
+        if text not in seen:
+            seen.add(text)
+            if len(seen) > cap:
+                return []
+            out.append((text, priority))
     return out

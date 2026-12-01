@@ -388,7 +388,7 @@ def test_lockup_rules_text() -> None:
 def test_yellow_rules_text() -> None:
     e = _engine()
     t = _texts(e, yellow_ahead_m=450.0, yellow_ahead_sector=2)
-    assert t["yellow_ahead"] == "Yellow ahead, sector 2, 450 metres. No overtaking."
+    assert t["yellow_ahead"] == "Yellow ahead, sector 2, 400 metres. No overtaking."
     t = _texts(e, yellow_behind_m=600.0, yellow_behind_sector=1)
     assert t["yellow_behind"] == "Yellow behind, sector 1. You're clear."
     assert _texts(e) == {}

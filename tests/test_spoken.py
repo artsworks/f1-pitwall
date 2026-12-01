@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from pitwall.rules.spoken import domain, expand, make_vocab, quantize
+from pitwall.rules.spoken import domain, expand, extract_bounds, make_vocab, quantize
 
 VOCAB = make_vocab(
     drivers=("VERSTAPPEN", "PÉREZ", "NORRIS"),
@@ -49,7 +49,7 @@ def test_quantize_damage_view() -> None:
     from pitwall.state.session import Damage
 
     view = quantize("damage", Damage(front_left_wing=34, drs_fault=1))
-    assert view.front_left_wing == 30
+    assert view.front_left_wing == 40
     assert view.drs_fault == 1  # flags are not percent-bucketed
 
 
@@ -100,11 +100,11 @@ def test_domain_numeric() -> None:
     sc = domain("safety_car_delta_s", ".1f", VOCAB)
     assert sc is not None and "-0.5" in sc and "0.0" not in sc and "0.5" not in sc
     pcts = domain("ers_store_pct", ".0f", VOCAB)
-    assert pcts == tuple(str(n) for n in range(0, 101, 10))
+    assert pcts == tuple(str(n) for n in range(0, 101, 20))
     temps = domain("brake_max_c", ".0f", VOCAB)
     assert temps is not None and "1000" in temps and "200" in temps
     hot_brakes = domain("brake_temp_max_c", ".0f", VOCAB)
-    assert hot_brakes is not None and "1000" in hot_brakes and "875" not in hot_brakes
+    assert hot_brakes is not None and "1000" in hot_brakes and "950" not in hot_brakes
 
 
 def test_domain_bare_float_matches_one_decimal() -> None:
@@ -136,7 +136,7 @@ def test_domain_threshold_constant() -> None:
 
 def test_domain_damage_attributes() -> None:
     words = domain("damage.front_left_wing", "", VOCAB)
-    assert words == tuple(str(n) for n in range(0, 101, 10))
+    assert words == tuple(str(n) for n in range(0, 101, 20))
     assert domain("damage.drs_fault", "", VOCAB) is None
 
 
@@ -158,11 +158,11 @@ def test_domain_composite_pace() -> None:
         assert member in ahead
     delta = domain("pace_delta", "", VOCAB)
     assert delta is not None
-    assert "" in delta and "three tenths" in delta and "over a minute" in delta
+    assert "three tenths" in delta and "5 seconds" in delta and "over a minute" not in delta
     for slot in ("crossover_gap", "crossover_rate", "field_lap_trend"):
         words = domain(slot, "", VOCAB)
         assert words is not None
-        assert "" in words and "half a second" in words and "over a minute" in words
+        assert "" in words and "half a second" in words and "10 seconds" in words
 
 
 @pytest.mark.parametrize(
@@ -206,8 +206,8 @@ def test_expand_deterministic() -> None:
 
 def test_expand_cap() -> None:
     template = "{damage.front_left_wing} and {damage.front_right_wing}"
-    assert len(expand(template, 1, VOCAB)) == 121
-    assert expand(template, 1, VOCAB, cap=120) == []
+    assert len(expand(template, 1, VOCAB)) == 36
+    assert expand(template, 1, VOCAB, cap=35) == []
     # Two drivers slots exceed the default cap with this vocab? 3*3=9, fine.
     many = expand("{position} {position}", 1, VOCAB, cap=100)
     assert many == []
@@ -236,9 +236,9 @@ def test_expand_say_many_count_word() -> None:
 def test_domain_deduplicates_rendered_values() -> None:
     values = domain("plan_off_s", ".0f", VOCAB)
     assert values is not None
-    assert len(values) == len(set(values)) == 18
+    assert len(values) == len(set(values)) == 7
     expanded = expand("Plan {active_plan} is {plan_off_s:.0f} off", 2, VOCAB)
-    assert len(expanded) == 5 * 18
+    assert len(expanded) == 3 * 7
 
 
 def test_rule_engine_quantizes_say_only_and_preserves_raw_inputs() -> None:
@@ -278,10 +278,77 @@ def test_tightened_domains_and_out_of_domain_passthrough() -> None:
     assert domain("off_track_lost", "", VOCAB) == ("1", "2", "3", "4", "5")
     assert domain("lockup_spot_laps", "", VOCAB) == ("2", "3", "4", "5", "6")
     assert domain("front_brake_bias", "", VOCAB) == tuple(str(n) for n in range(52, 65))
-    assert domain("coldest_tyre_c", ".0f", VOCAB) == tuple(str(n) for n in range(30, 91, 5))
-    assert domain("fuel_short_laps", ".1f", VOCAB) == tuple(f"{n * 0.5:.1f}" for n in range(1, 9))
-    assert domain("weather_crossover_pct", "", VOCAB) == tuple(str(n) for n in range(20, 101, 10))
+    assert domain("coldest_tyre_c", ".0f", VOCAB) == tuple(str(n) for n in range(30, 91, 10))
+    assert domain("fuel_short_laps", ".1f", VOCAB) == ("0.5", "1.0", "2.0", "3.0", "4.0")
+    assert domain("weather_crossover_pct", "", VOCAB) == tuple(str(n) for n in range(20, 101, 20))
     # Out-of-domain values pass through unquantized.
     assert quantize("fuel_short_laps", 6.3) == 6.3
     assert quantize("coldest_tyre_c", 92.4) == 92.4
     assert quantize("weather_crossover_pct", 12) == 12
+
+
+def test_nonuniform_grid_quantization() -> None:
+    # Fine 0.5 s steps up to 3 s, 1 s steps 3..6 s, coarser 8/10/15 s, passthrough >15 s.
+    assert quantize("gap_ahead_s", 1.24) == 1.0
+    assert quantize("gap_ahead_s", 3.4) == 3.0
+    assert quantize("gap_ahead_s", 3.6) == 4.0
+    assert quantize("gap_ahead_s", 7.1) == 8.0
+    assert quantize("gap_ahead_s", 12.6) == 15.0
+    assert quantize("gap_ahead_s", 15.1) == 15.1
+    assert quantize("safety_car_delta_s", -2.2) == -2.0
+    assert quantize("safety_car_delta_s", -7.1) == -8.0
+    assert quantize("pit_plan_gain_s", 12.4) == 10.0
+
+
+def test_extract_bounds_and_filtered_expand() -> None:
+    thresholds = {
+        "pu_dirty_air_gap_s": 1.0,
+        "engine_temp_warn_c": 128.0,
+        "front_wing_damage_warn_pct": 15.0,
+        "front_wing_lost_pct": 50.0,
+    }
+    bounds = extract_bounds(
+        "0 < gap_ahead_s <= th.pu_dirty_air_gap_s and engine_temp_c >= th.engine_temp_warn_c",
+        thresholds,
+    )
+    assert bounds["gap_ahead_s"] == ((">", 0.0), ("<=", 1.0))
+    assert bounds["engine_temp_c"] == ((">=", 128.0),)
+
+    # 128.0 is reachable via 130 (Voronoi cell [127.5, 132.5]), 125 has hi=127.5 < 128.0.
+    # gap_ahead_s: 0.0 has hi=0.25 > 0.0, 0.5, 1.0, 1.5 has lo=1.25 > 1.0 -> {0.0, 0.5, 1.0}.
+    phrases = expand(
+        "Engine {engine_temp_c:.0f}, {gap_ahead_s:.1f}",
+        2,
+        VOCAB,
+        bounds=bounds,
+    )
+    assert len(phrases) == 7 * 3
+    assert ("Engine 130, 0.5", 2) in phrases
+    assert all("Engine 125" not in text for text, _ in phrases)
+    assert all("1.5" not in text for text, _ in phrases)
+
+    # Semantic flags in `when`.
+    sem = extract_bounds("overtake_available and energy_mode == 'over'", thresholds)
+    assert sem["gap_ahead_s"] == (("<=", 1.0),)
+    assert sem["energy_lap_delta_mj"] == ((">=", 1.0),)
+
+    # No-stop plan_spoken collapses to 5 single-compound names.
+    no_stop = expand("{plan_spoken}", 2, VOCAB, when="plan_stops_left == 0")
+    assert len(no_stop) == 5
+
+    # Penalty pair keeps penalty_s >= penalty_time_s.
+    pen = expand("{penalty_time_s} then {penalty_s}", 1, VOCAB)
+    assert len(pen) == 21  # 6+5+4+3+2+1
+
+    # Wing damage window keeps max(L, R) in {20, 40}.
+    wing_when = (
+        "th.front_wing_damage_warn_pct <= "
+        "max(damage.front_left_wing, damage.front_right_wing) < th.front_wing_lost_pct"
+    )
+    wing = expand(
+        "{damage.front_left_wing}-{damage.front_right_wing}",
+        2,
+        VOCAB,
+        when=wing_when,
+    )
+    assert len(wing) == 8  # (0,20),(20,0),(20,20),(0,40),(20,40),(40,0),(40,20),(40,40)
