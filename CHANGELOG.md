@@ -13,6 +13,21 @@ The release workflow writes entries after 0.1.0 from the Conventional Commit PR 
 
 <!-- version list -->
 
+## v0.63.1 (2026-12-01)
+
+### Bug Fixes
+
+- **win32**: Type 64-bit kernel32 priority handles and isolate auto_engine test
+  ([#202](https://github.com/artsworks/f1-pitwall/pull/202),
+  [`8138fed`](https://github.com/artsworks/f1-pitwall/commit/8138fed0554226643d32946abceda51474a7e989))
+
+### Chores
+
+- **deps**: Bump the github-actions group with 2 updates
+  ([#201](https://github.com/artsworks/f1-pitwall/pull/201),
+  [`ae332ec`](https://github.com/artsworks/f1-pitwall/commit/ae332ec784e72ecf8242042126b88f6f5aedf4bf))
+
+
 ## v0.63.0 (2026-11-24)
 
 ### Bug Fixes
