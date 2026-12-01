@@ -26,7 +26,10 @@ Do not add engine-specific checks, such as `isinstance` on an engine class or a 
 A serial `uv run pytest` takes more than 60 minutes. Run pytest in parallel. The tests do not need real recordings.
 
 - After each change, run the fast tests: `uv run pytest -m "not slow and not replay" -n auto --dist loadfile`
-- Before you finish, run the full suite once: `uv run pytest -n auto --dist loadfile`
+- Before you finish, scope additional tests to what changed:
+  - Run any `slow` or `replay` test files that directly cover the touched subsystem.
+  - Run `uv run pytest -m "replay and not slow" -n auto --dist loadfile` when touching ingest, derivation, replay, engine, or dispatcher code.
+  - Run the full suite (`uv run pytest -n auto --dist loadfile`) only for cross-cutting changes to core engine, strategy, rules, replay, learning, or calibration (or when unsure of blast radius).
 - To debug one test, run it by node ID without `-n`.
 
 ## Git hooks
