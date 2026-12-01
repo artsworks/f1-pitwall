@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import functools
 from collections.abc import Iterator, Mapping
 from typing import Any
 
@@ -70,6 +71,7 @@ def _check(tree: ast.AST, source: str) -> None:
                 raise ExprError(f"rule expression calls forbidden function: {source!r}")
 
 
+@functools.lru_cache(maxsize=2048)
 def compile_expr(source: str) -> Any:
     """Compile a predicate. Raises ExprError for anything off the whitelist."""
     try:
@@ -80,18 +82,23 @@ def compile_expr(source: str) -> Any:
     return compile(tree, "<rule>", "eval")
 
 
-def expr_names(source: str) -> set[str]:
-    """Return snapshot names referenced by a validated rule expression."""
+@functools.lru_cache(maxsize=2048)
+def _expr_names_cached(source: str) -> frozenset[str]:
     try:
         tree = ast.parse(source, mode="eval")
     except SyntaxError as e:
         raise ExprError(f"bad rule expression {source!r}: {e}") from e
     _check(tree, source)
-    return {
+    return frozenset(
         node.id
         for node in ast.walk(tree)
         if isinstance(node, ast.Name) and node.id not in _EXPR_NAME_EXCLUSIONS
-    }
+    )
+
+
+def expr_names(source: str) -> set[str]:
+    """Return snapshot names referenced by a validated rule expression."""
+    return set(_expr_names_cached(source))
 
 
 class AttrView(Mapping[str, Any]):
@@ -136,13 +143,16 @@ class TrackedNamespace(Mapping[str, Any]):
         return len(self._data)
 
 
+_EMPTY_GLOBALS: dict[str, Any] = {"__builtins__": {}}
+
+
 class Predicate:
     def __init__(self, source: str) -> None:
         self.source = source
         self._code = compile_expr(source)
 
     def __call__(self, ns: Mapping[str, Any]) -> Any:
-        return eval(self._code, {"__builtins__": {}}, ns)  # noqa: S307
+        return eval(self._code, _EMPTY_GLOBALS, ns)  # noqa: S307
 
 
 def make_namespace(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import dataclasses
 import math
 from collections.abc import Callable, Mapping
@@ -69,12 +70,24 @@ def _true_behind_view(snap: Snapshot) -> tuple[RivalView | None, float]:
     )
 
 
+_PLAN_FIELD_NAMES = tuple(field.name for field in dataclasses.fields(PlanFields))
+
+
+def replace_fast[T](obj: T, /, **changes: Any) -> T:
+    """Shallow-copy a slotted dataclass and apply field updates without
+    dataclasses.replace's per-field validation overhead."""
+    out = copy.copy(obj)
+    for k, v in changes.items():
+        object.__setattr__(out, k, v)
+    return out
+
+
 def _with_plan[T: (ModelView, Snapshot)](obj: T, f: PlanFields) -> T:
     # Every PlanFields field must also exist on ModelView and Snapshot.
-    return dataclasses.replace(
-        obj,
-        **{field.name: getattr(f, field.name) for field in dataclasses.fields(PlanFields)},
-    )
+    out = copy.copy(obj)
+    for name in _PLAN_FIELD_NAMES:
+        object.__setattr__(out, name, getattr(f, name))
+    return out
 
 
 # Pit plans that end in a stop. "stay" and "no_stop" are plans too, but the
@@ -295,8 +308,8 @@ class Planner:
         cause, damage_pace_ms, wing_loss_s = self._plan_damage(snap, fit)
         if (snap.is_sprint or snap.short_race) and cause not in ("damage", "pace"):
             self.ctx.pit_plan = NO_PLAN
-            self.ctx.state.set_model(dataclasses.replace(self.ctx.state.model, **_NO_PIT_FIELDS))
-            return self._plans(dataclasses.replace(snap, **_NO_PIT_FIELDS), fit, NO_PLAN)
+            self.ctx.state.set_model(replace_fast(self.ctx.state.model, **_NO_PIT_FIELDS))
+            return self._plans(replace_fast(snap, **_NO_PIT_FIELDS), fit, NO_PLAN)
         vsc_ending = snap.race_phase == "vsc" and snap.sc_ending
         pit_loss_s = snap.pit_loss_s + wing_loss_s
         sc_status = snap.safety_car_status if snap.race_phase in ("sc", "vsc") else 0
@@ -393,7 +406,7 @@ class Planner:
                 sc_call = "stay"
         self.ctx.pit_plan = plan
         self.ctx.state.set_model(
-            dataclasses.replace(
+            replace_fast(
                 self.ctx.state.model,
                 pit_plan=plan.plan,
                 pit_plan_lap=plan.lap,
@@ -410,7 +423,7 @@ class Planner:
                 overcut_s=plan.overcut_s,
             )
         )
-        snap = dataclasses.replace(
+        snap = replace_fast(
             snap,
             pit_plan=plan.plan,
             pit_plan_lap=plan.lap,
@@ -499,11 +512,6 @@ class Planner:
         if self._stop_check is not None and snap.lap_num != self._stop_check[2]:
             self._stop_check = None
         self._prev_pit_status = snap.pit_status
-        snap = dataclasses.replace(
-            snap,
-            stop_plan=self._stop_check[0] if self._stop_check is not None else "",
-            stop_expected_compound=self._stop_check[1] if self._stop_check is not None else "",
-        )
         phase = snap.race_phase
         stops = snap.num_pit_stops
         if (
@@ -564,25 +572,32 @@ class Planner:
                     self._persist_plan_event(snap, ev, tracker.state)
         if not self._sc_gate(snap):
             self._sc_verdict = None
-        snap = dataclasses.replace(
+        snap = replace_fast(
             snap,
+            stop_plan=self._stop_check[0] if self._stop_check is not None else "",
+            stop_expected_compound=self._stop_check[1] if self._stop_check is not None else "",
             sc_verdict=self._sc_verdict,
             sc_call=snap.sc_call if self._sc_verdict is not None else "",
         )
         st: PlanState = tracker.state
         decision = self._pit_decision(snap, st)
         self._note_pit_decision(snap, decision)
-        snap = dataclasses.replace(
+        if not st.active:
+            return replace_fast(
+                snap,
+                pit_decision=decision,
+                pit_decision_key=decision_key(decision),
+                pit_cancel=self._pit_cancel,
+            )
+        fields = view_fields(st, snap.lap_num)
+        self.ctx.state.set_model(_with_plan(self.ctx.state.model, fields))
+        return replace_fast(
             snap,
             pit_decision=decision,
             pit_decision_key=decision_key(decision),
             pit_cancel=self._pit_cancel,
+            **{name: getattr(fields, name) for name in _PLAN_FIELD_NAMES},
         )
-        if not st.active:
-            return snap
-        fields = view_fields(st, snap.lap_num)
-        self.ctx.state.set_model(_with_plan(self.ctx.state.model, fields))
-        return _with_plan(snap, fields)
 
     def _pit_decision(self, snap: Snapshot, st: PlanState) -> PitDecision:
         """The lap's single pit decision (docs/27): the verdict's cheap stop or

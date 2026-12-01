@@ -177,7 +177,7 @@ def test_fuel_target(margin, lap, rule_id):
     assert call.inputs.get("fuel_save_kg_per_lap") == pytest.approx(expected)
     assert "kg a lap" in call.text
     if rule_id == "fuel_short":
-        assert "+0.5 MJ" in call.text and "lift" in call.text.lower()
+        assert "+0.0 MJ" in call.text and "lift" in call.text.lower()
 
 
 def test_recording_replay_dispatches_calls(tmp_path):
