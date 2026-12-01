@@ -130,7 +130,7 @@ def test_auto_engine_resolves_to_piper_or_null(
     voice_file = tmp_path / "voice.onnx"
     monkeypatch.setattr(piper_tts, "voice_path", lambda _settings: voice_file)
     monkeypatch.setattr(speaker.sys, "platform", "linux")
-    settings = SpeechSettings()
+    settings = SpeechSettings(voices_dir=str(tmp_path))
     assert auto_engine(settings) == "null"
 
     voice_file.touch()

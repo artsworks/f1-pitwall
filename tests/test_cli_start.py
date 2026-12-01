@@ -11,6 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 import pitwall.learning.learnpack
 from pitwall.audio.dispatcher import Call
 from pitwall.audio.speaker import STARTUP_LINES, STARTUP_PRIORITY
@@ -19,6 +21,7 @@ from pitwall.cli import serve as cli
 from pitwall.config.loader import ConfigStore
 from pitwall.engine import Engine
 from pitwall.model.driver import DRIVER_COMPOUND, GLOBAL_TRACK_ID, RATING
+from pitwall.ops.doctor import BELOW_NORMAL_PRIORITY_CLASS, set_below_normal_priority
 from pitwall.store.db import Database, _uid_to_sql
 
 
@@ -477,3 +480,26 @@ def test_start_supervised_forwards_log_level(tmp_path: Path, monkeypatch) -> Non
 
     assert captured["cmd"][3:] == ["--log-level", "debug", "start", "--child"]
     assert captured["ran"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows-only priority class check")
+def test_set_below_normal_priority_uses_typed_64bit_handles() -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+    kernel32.GetPriorityClass.restype = wintypes.DWORD
+    kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.SetPriorityClass.restype = wintypes.BOOL
+
+    proc = kernel32.GetCurrentProcess()
+    original = kernel32.GetPriorityClass(proc)
+    assert original != 0
+    try:
+        set_below_normal_priority()
+        assert kernel32.GetPriorityClass(proc) == BELOW_NORMAL_PRIORITY_CLASS
+    finally:
+        kernel32.SetPriorityClass(proc, original)
