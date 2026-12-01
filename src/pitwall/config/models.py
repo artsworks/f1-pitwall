@@ -299,7 +299,34 @@ class SpeechSettings(BaseModel):
     kokoro_speed: float = 1.0
     kokoro_device: Literal["auto", "cpu"] = "auto"
     voices_dir: str = "voices"
-    warm_phrases: int = 170  # fixed phrases pre-rendered by `pitwall voice warm`
+    warm_phrases: int = 5000  # phrases pre-rendered by `pitwall voice warm`
+    # Driver names pre-rendered into name slots; custom names stay cache misses.
+    warm_drivers: list[str] = Field(
+        default_factory=lambda: [
+            "VERSTAPPEN",
+            "SAINZ",
+            "GASLY",
+            "ALBON",
+            "BOTTAS",
+            "HAMILTON",
+            "LECLERC",
+            "STROLL",
+            "LINDBLAD",
+            "PIASTRI",
+            "BORTOLETO",
+            "NORRIS",
+            "BEARMAN",
+            "PÉREZ",
+            "OCON",
+            "HULKENBERG",
+            "HADJAR",
+            "LAWSON",
+            "COLAPINTO",
+            "ALONSO",
+            "ANTONELLI",
+            "RUSSELL",
+        ]
+    )
     # None -> engine default (half the cores; omnivoice at most 4)
     warm_workers: int | None = Field(default=None, ge=1)
     rate: int = 0

@@ -8,9 +8,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import string
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import yaml
@@ -42,6 +44,9 @@ from pitwall.audio.wav_speaker import (
 )
 from pitwall.config.models import RuleDefModel, SpeechSettings
 from pitwall.config.paths import storage_path
+
+if TYPE_CHECKING:
+    from pitwall.rules import spoken
 
 SUGGESTED_VOICES = (
     "en_GB-northern_english_male-medium",
@@ -228,44 +233,174 @@ def make_piper_speaker(settings: SpeechSettings, player: Player | None = None) -
     )
 
 
+_FORMATTER = string.Formatter()
+
+
 def common_phrases(
-    limit: int = 150, extra: Iterable[tuple[str, int]] = ()
+    limit: int = 150,
+    extra: Iterable[tuple[str, int]] = (),
+    *,
+    vocab: spoken.Vocab | None = None,
+    stats: dict[str, Any] | None = None,
+    rule_counts: Mapping[str, int] | None = None,
 ) -> list[tuple[str, int]]:
+    """Rule say/reply templates expanded over the spoken slot domains.
+
+    All fixed (no-slot) templates are kept; parameterized pools warm only
+    their primary (first) parameterized template to avoid paraphrase
+    multiplication. Expanded phrases are ranked by `rule_counts` (most-fired
+    first), race applicability, priority, and compact template size.
+
+    `stats`, when a dict is passed, is filled with coverage info: per-rule
+    expanded/skipped template counts (skipped split into `missing_domain` and
+    `over_cap`), per-slot `templates`/`allowed`/`blocked` counts, plus the
+    `phrases` total before truncation and how many the `limit` cut."""
     from pitwall.audio.speaker import REJOIN_OPENER, STARTUP_LINES, STARTUP_PRIORITY
-    from pitwall.strategy.plans import DRY, WORDS
+    from pitwall.rules import spoken
+
+    vocab = vocab if vocab is not None else spoken.make_vocab()
 
     root = Path(__file__).resolve().parents[1] / "config" / "defaults" / "rules"
-    phrases: set[tuple[str, int]] = set()
+    fixed: set[tuple[str, int]] = set()
+    expanded_ranks: dict[tuple[str, int], tuple[int, int, int, int, int, str]] = {}
+    rule_stats: dict[str, dict[str, int]] = {}
+    slot_stats: dict[str, dict[str, int]] = {}
+    domains: dict[tuple[str, str], tuple[str, ...] | None] = {}
 
-    def add(text: str, priority: int) -> None:
-        if "{plan_next_compound}" in text and "{" not in text.replace("{plan_next_compound}", ""):
-            for word in (WORDS[c] for c in DRY):
-                phrases.add((text.replace("{plan_next_compound}", word), priority))
-        elif text and "{" not in text:
-            phrases.add((text, priority))
+    def slot_domain(name: str, spec: str) -> tuple[str, ...] | None:
+        key = (name, spec)
+        if key not in domains:
+            domains[key] = spoken.domain(name, spec, vocab)
+        return domains[key]
+
+    def add(text: str, priority: int, rule_id: str = "", *, is_race: bool = True) -> None:
+        if not text:
+            return
+        names = {
+            name
+            for _literal, name, _spec, _conversion in _FORMATTER.parse(text)
+            if name is not None
+        }
+        if stats is not None and rule_id:
+            counters = rule_stats[rule_id]
+            counters["templates"] += 1
+            for name in names:
+                slot = slot_stats.setdefault(name, {"templates": 0, "allowed": 0, "blocked": 0})
+                slot["templates"] += 1
+        expanded = [(text, priority)] if not names else spoken.expand(text, priority, vocab)
+        if not names:
+            fixed.update(phrase for phrase in expanded if phrase[0])
+        else:
+            count = (rule_counts or {}).get(rule_id, 0) if rule_id else 0
+            base_rank = (
+                0 if count > 0 else 1,
+                -count,
+                0 if is_race else 1,
+                priority,
+                len(expanded),
+            )
+            for phrase in expanded:
+                if not phrase[0]:
+                    continue
+                phrase_rank = (*base_rank, phrase[0])
+                prev = expanded_ranks.get(phrase)
+                if prev is None or phrase_rank < prev:
+                    expanded_ranks[phrase] = phrase_rank
+        if stats is None or not rule_id:
+            return
+        counters = rule_stats[rule_id]
+        if expanded:
+            counters["expanded"] += 1
+            for name in names:
+                slot_stats[name]["allowed"] += 1
+            return
+        counters["skipped"] += 1
+        blocked = {
+            name
+            for _literal, name, spec, conversion in _FORMATTER.parse(text)
+            if name is not None
+            and (
+                conversion is not None
+                or (spec is not None and "{" in spec)
+                or not slot_domain(name, spec or "")
+            )
+        }
+        if blocked:
+            counters["missing_domain"] += 1
+            for name in blocked:
+                slot_stats[name]["blocked"] += 1
+        else:
+            counters["over_cap"] += 1
+
+    def add_pool(
+        pool: Iterable[str],
+        priority: int,
+        rule_id: str = "",
+        *,
+        is_race: bool = True,
+    ) -> None:
+        taken_param = False
+        for text in pool:
+            if not text:
+                continue
+            has_slots = any(
+                name is not None for _literal, name, _spec, _conversion in _FORMATTER.parse(text)
+            )
+            if has_slots:
+                if taken_param:
+                    continue
+                taken_param = True
+            add(text, priority, rule_id, is_race=is_race)
 
     for path in sorted(root.glob("*.yaml")):
         for rule in yaml.safe_load(path.read_text(encoding="utf-8")).get("rules", []):
             definition = RuleDefModel.model_validate(rule)
             priority = definition.priority
-            for text in (
-                *definition.say_pool(),
-                *(text for escalation in definition.escalate for text in escalation.say),
-                *definition.say_many,
-            ):
-                add(text, priority)
+            is_race = not definition.sessions or "race" in definition.sessions
+            if stats is not None:
+                rule_stats[definition.id] = {
+                    "templates": 0,
+                    "expanded": 0,
+                    "skipped": 0,
+                    "missing_domain": 0,
+                    "over_cap": 0,
+                }
+            add_pool(definition.say_pool(), priority, definition.id, is_race=is_race)
+            for escalation in definition.escalate:
+                add_pool(escalation.say, priority, definition.id, is_race=is_race)
+            add_pool(definition.say_many, priority, definition.id, is_race=is_race)
             for severity in definition.severity:
-                for text in severity.say:
-                    add(text, severity.priority or priority)
+                add_pool(
+                    severity.say,
+                    severity.priority or priority,
+                    definition.id,
+                    is_race=is_race,
+                )
             for reply in (definition.on_ack, definition.on_neg):
                 replies = [reply] if isinstance(reply, str) else reply
-                for text in replies:
-                    add(text, 1)
+                add_pool(replies, 1, definition.id, is_race=is_race)
 
     add(REJOIN_OPENER, STARTUP_PRIORITY)
     for text, extra_priority in extra:
         add(text, extra_priority)
 
     startup = [(text, STARTUP_PRIORITY) for _, text in STARTUP_LINES]
-    ordered = startup + sorted(phrases.difference(startup), key=lambda item: (item[1], item[0]))
+    startup_set = set(startup)
+    fixed_ordered = sorted(fixed - startup_set, key=lambda item: (item[1], item[0]))
+    seen = startup_set | fixed
+    expanded_ordered = sorted(
+        (phrase for phrase in expanded_ranks if phrase not in seen),
+        key=lambda item: expanded_ranks[item],
+    )
+    ordered = startup + fixed_ordered + expanded_ordered
+    if stats is not None:
+        stats["templates"] = sum(c["templates"] for c in rule_stats.values())
+        stats["expanded"] = sum(c["expanded"] for c in rule_stats.values())
+        stats["skipped"] = sum(c["skipped"] for c in rule_stats.values())
+        stats["missing_domain"] = sum(c["missing_domain"] for c in rule_stats.values())
+        stats["over_cap"] = sum(c["over_cap"] for c in rule_stats.values())
+        stats["phrases"] = len(ordered)
+        stats["truncated"] = max(0, len(ordered) - max(0, limit))
+        stats["rules"] = rule_stats
+        stats["slots"] = slot_stats
     return ordered[: max(0, limit)]

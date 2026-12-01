@@ -77,7 +77,12 @@ speech:
   kokoro_speed: 1.0
   kokoro_device: "auto"
   voices_dir: "voices"
-  warm_phrases: 170       # phrases pre-rendered by 'pitwall voice warm'; lower it to save disk space
+  warm_phrases: 5000      # phrases pre-rendered by 'pitwall voice warm'; lower it to save disk space
+  # Driver names pre-rendered into name slots; names not listed stay cache misses.
+  warm_drivers: ["VERSTAPPEN", "SAINZ", "GASLY", "ALBON", "BOTTAS", "HAMILTON",
+                 "LECLERC", "STROLL", "LINDBLAD", "PIASTRI", "BORTOLETO", "NORRIS",
+                 "BEARMAN", "PÉREZ", "OCON", "HULKENBERG", "HADJAR", "LAWSON",
+                 "COLAPINTO", "ALONSO", "ANTONELLI", "RUSSELL"]
   warm_workers: null      # phrases rendered at once by 'voice warm'; null = half the cores (omnivoice and kokoro at most 4)
   rate: 0
   volume: 100

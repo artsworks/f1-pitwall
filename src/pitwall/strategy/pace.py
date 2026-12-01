@@ -22,7 +22,18 @@ def amount_words(delta_s: float) -> str:
         return "a tenth" if n == 1 else f"{_ONES[n]} tenths"
     if d < 1.05:
         return "a second"
-    return f"{d:.1f} seconds"
+    # Finite tail: half-second steps to 10 s, whole seconds to a minute, so
+    # the spoken vocabulary stays enumerable (pitwall voice warm).
+    if d < 10.0:
+        half = round(d * 2) / 2
+        if half <= 1.0:
+            return "a second"
+        text = f"{half:.1f}"
+        text = text[:-2] if text.endswith(".0") else text
+        return f"{text} seconds"
+    if d < 60.5:
+        return f"{round(d)} seconds"
+    return "over a minute"
 
 
 def pace_words(delta_s: float, same_band_s: float = 0.03) -> str:
@@ -39,3 +50,16 @@ def pace_words_self(delta_s: float) -> str:
     if not math.isfinite(delta_s) or delta_s == 0:
         return ""
     return amount_words(delta_s)
+
+
+def spoken_lap_time(ms: float) -> str:
+    """Whole-second lap time for speech: "79 seconds", "1 minute 19 seconds".
+    Whole seconds keep the spoken vocabulary enumerable (pitwall voice warm);
+    the same coarsened string shows anywhere lap times are read out."""
+    if ms <= 0 or not math.isfinite(ms):
+        return "?"
+    minutes, seconds = divmod(round(ms / 1000), 60)
+    if minutes == 0:
+        return f"{seconds} seconds"
+    unit = "minute" if minutes == 1 else "minutes"
+    return f"{minutes} {unit} {seconds} seconds"

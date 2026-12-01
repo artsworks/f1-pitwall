@@ -8,6 +8,7 @@ pressure range; a corner already at its limit is reported as `limited`."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from pitwall.protocol.layouts import Corners
@@ -137,24 +138,37 @@ def _group(keys: list[str]) -> list[tuple[str, list[str]]]:
     return out
 
 
+def _psi_shown(delta_psi: float) -> float:
+    """Signed delta on a 0.2 psi grid (the steps_psi quantum, the smallest
+    nonzero step shown), so the spoken vocabulary stays finite (pitwall
+    voice warm). delta_psi itself stays raw for the dashboard."""
+    if not math.isfinite(delta_psi):
+        return delta_psi
+    if delta_psi == 0:
+        return 0.0
+    shown = max(0.2, math.floor(abs(delta_psi) / 0.2 + 0.5) * 0.2)
+    return math.copysign(shown, delta_psi)
+
+
 def pressure_text(calls: tuple[PressureCall, ...]) -> str:
     """Short spoken advice: "rights down 0.2. Lefts are already at the minimum",
     "up 0.4 all round, rear right just 0.2"."""
     moves = [c for c in calls if not c.limited]
     limited = [c for c in calls if c.limited]
+    shown = {c.corner: _psi_shown(c.delta_psi) for c in moves}
     parts: list[str] = []
-    if len(moves) == 4 and len({c.delta_psi for c in moves}) == 2:
-        amounts = [c.delta_psi for c in moves]
+    if len(moves) == 4 and len(set(shown.values())) == 2:
+        amounts = list(shown.values())
         common = max(set(amounts), key=amounts.count)
-        odd = [c for c in moves if c.delta_psi != common]
+        odd = [c for c in moves if shown[c.corner] != common]
         if len(odd) == 1 and (odd[0].delta_psi > 0) == (common > 0):
             verb = "up" if common > 0 else "down"
-            odd_psi = abs(odd[0].delta_psi)
+            odd_psi = abs(shown[odd[0].corner])
             parts.append(f"{verb} {abs(common):.1f} all round, {odd[0].name} just {odd_psi:.1f}")
             moves = []
     by_delta: dict[float, list[str]] = {}
     for c in moves:
-        by_delta.setdefault(c.delta_psi, []).append(c.corner)
+        by_delta.setdefault(shown[c.corner], []).append(c.corner)
     for delta, keys in by_delta.items():
         verb = "up" if delta > 0 else "down"
         for label, _ in _group(keys):

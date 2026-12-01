@@ -173,9 +173,9 @@ def test_queued_fuel_short_is_re_emitted_when_the_target_moves() -> None:
     snap_a = _fuel_snapshot(0.0, fuel_margin_laps=-0.8)
     dispatcher.submit(engine.evaluate(snap_a).candidates, snap_a)
     queued = _queued(dispatcher, "fuel_short")
-    assert len(queued) == 1 and "0.8" in queued[0].text
+    assert len(queued) == 1 and "1.0" in queued[0].text
 
-    # The deficit moved enough to change the spoken tenth: drop the stale
+    # The deficit moved enough to change the spoken half-lap: drop the stale
     # queued call and queue the fresh target instead of merging.
     snap_b = _fuel_snapshot(130.0, fuel_margin_laps=-0.7)
     result_b = engine.evaluate(snap_b)
@@ -183,13 +183,13 @@ def test_queued_fuel_short_is_re_emitted_when_the_target_moves() -> None:
     dispatcher.submit(result_b.candidates, snap_b)
 
     queued = _queued(dispatcher, "fuel_short")
-    assert len(queued) == 1 and "0.7" in queued[0].text
+    assert len(queued) == 1 and "0.5" in queued[0].text
     assert any(row.get("suppressed_by") == "revalidation" for row in _log(buf))
 
 
 def test_fuel_short_does_not_re_emit_inside_the_spoken_precision() -> None:
     """Raw margins drift every tick; the rounded spoken values do not. A move
-    inside the tenth keeps the queued call and produces no new candidate."""
+    inside the half-lap bucket keeps the queued call and produces no new candidate."""
     engine = _engine()
     dispatcher, buf = _dispatcher()
 
@@ -203,7 +203,7 @@ def test_fuel_short_does_not_re_emit_inside_the_spoken_precision() -> None:
     dispatcher.submit(result_b.candidates, snap_b)
 
     queued = _queued(dispatcher, "fuel_short")
-    assert len(queued) == 1 and "0.8" in queued[0].text
+    assert len(queued) == 1 and "1.0" in queued[0].text
     assert not any(row.get("suppressed_by") == "revalidation" for row in _log(buf))
 
 

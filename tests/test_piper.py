@@ -26,7 +26,6 @@ from pitwall.audio.speaker import (
     make_speaker,
 )
 from pitwall.audio.wav_speaker import WarmProcess, WavSpeaker, default_warm_workers
-from pitwall.config.loader import ConfigStore
 from pitwall.config.models import SpeechSettings
 from tests.audio_contract import FakePlayer
 
@@ -61,17 +60,72 @@ def test_prerendered_phrases_survive_restart_and_keep_tone_separate(
 
 
 def test_common_phrases_limit() -> None:
-    every = common_phrases(10_000)
+    every = common_phrases(100_000)
     assert common_phrases(2) == [(text, STARTUP_PRIORITY) for _, text in STARTUP_LINES]
     assert (REJOIN_OPENER, STARTUP_PRIORITY) in every
     assert ("About a lap left in the tyres", 3) in every
     assert ("Another hit. Checking the car again", 1) in every
     assert ("Copy. Go get it", 1) in every
-    assert ("extra phrase", 1) in common_phrases(10_000, [("extra phrase", 1)])
+    assert ("extra phrase", 1) in common_phrases(100_000, [("extra phrase", 1)])
     assert all("{" not in text for text, _ in every)
     assert len(every) > 150
     assert common_phrases() == every[:150]
     assert len(common_phrases(10)) == 10
+
+
+def test_common_phrases_keeps_fixed_lines_before_expanded_under_limit() -> None:
+    from pitwall.config.loader import ConfigStore
+    from pitwall.rules.spoken import make_vocab
+
+    settings = ConfigStore(isolated=True).current()
+    vocab = make_vocab(drivers=settings.speech.warm_drivers, thresholds=settings.thresholds)
+    warmed = {text for text, _ in common_phrases(4000, vocab=vocab)}
+    for phrase in (
+        REJOIN_OPENER,
+        "Invalid lap. Cool down, recharge, and try again",
+        "Leader approaching. Blue flag, let him through",
+        "About a lap left in the tyres",
+    ):
+        assert phrase in warmed
+
+
+def test_common_phrases_expand_slots_over_domains() -> None:
+    from pitwall.rules.spoken import make_vocab
+
+    empty = {text for text, _ in common_phrases(100_000)}
+    assert all("{" not in text for text in empty)
+    # Name slots have no domain without drivers; with them the enumerable
+    # templates expand into per-driver phrases.
+    driven = {
+        text for text, _ in common_phrases(100_000, vocab=make_vocab(drivers=("VERSTAPPEN",)))
+    }
+    assert any("VERSTAPPEN" in text for text in driven)
+
+
+def test_common_phrases_stats_reports_coverage() -> None:
+    stats: dict[str, object] = {}
+    phrases = common_phrases(1_000, stats=stats)
+    assert stats["templates"] == stats["expanded"] + stats["skipped"]
+    assert stats["skipped"] == stats["missing_domain"] + stats["over_cap"]
+    assert stats["phrases"] > len(phrases)
+    assert stats["phrases"] - stats["truncated"] == len(phrases)
+    rules = stats["rules"]
+    assert rules["plan_sc_box"]["expanded"] >= 1
+    slots = stats["slots"]
+    assert slots["plan_next_compound"]["allowed"] == slots["plan_next_compound"]["templates"]
+    assert slots["finish_details"]["blocked"] == slots["finish_details"]["templates"]
+
+
+def test_expand_cross_product_and_volatile_slots() -> None:
+    from pitwall.rules.spoken import expand, make_vocab
+
+    vocab = make_vocab()
+    phrases = expand("{puncture_corner} {lockup_wheel}", 2, vocab)
+    assert len(phrases) == 4 * 4
+    assert all("{" not in text for text, _ in phrases)
+    # Slots without a domain expand to nothing.
+    assert expand("{finish_details}", 1, vocab) == []
+    assert expand("{pressure_advice_text}", 1, vocab) == []
 
 
 def test_common_phrases_warm_the_sc_call_lines_for_each_compound() -> None:
@@ -80,13 +134,36 @@ def test_common_phrases_warm_the_sc_call_lines_for_each_compound() -> None:
         rule["id"]: rule["say"]
         for rule in yaml.safe_load(rules.read_text(encoding="utf-8"))["rules"]
     }
-    warmed = {text for text, _ in common_phrases(ConfigStore().current().speech.warm_phrases)}
+    warmed = {text for text, _ in common_phrases(100_000)}
 
     for text in say["sc_stay_out"]:
         assert text in warmed
-    for text in say["plan_sc_box"]:
-        for word in ("soft", "medium", "hard"):
-            assert text.replace("{plan_next_compound}", word) in warmed
+    for word in ("soft", "medium", "hard", "inter", "wet"):
+        assert say["plan_sc_box"][0].replace("{plan_next_compound}", word) in warmed
+    for extra_variant in say["plan_sc_box"][1:]:
+        assert extra_variant.replace("{plan_next_compound}", "medium") not in warmed
+
+
+def test_common_phrases_prioritizes_rule_counts_and_stays_under_budget() -> None:
+    from pitwall.config.loader import ConfigStore
+    from pitwall.rules.spoken import make_vocab
+
+    settings = ConfigStore(isolated=True).current()
+    vocab = make_vocab(drivers=settings.speech.warm_drivers, thresholds=settings.thresholds)
+    all_phrases = common_phrases(100_000, vocab=vocab)
+    assert len(all_phrases) < 7_500
+
+    unranked_idx = next(i for i, (text, _) in enumerate(all_phrases) if "expected pace" in text)
+    tight_limit = max(1, unranked_idx - 50)
+    assert not any("expected pace" in text for text, _ in common_phrases(tight_limit, vocab=vocab))
+    # Give a rare P3 rule a high historical count so it moves ahead of unranked expanded lines.
+    ranked = common_phrases(
+        tight_limit,
+        vocab=vocab,
+        rule_counts={"pace_check": 500},
+    )
+    ranked_texts = {text for text, _ in ranked}
+    assert any("expected pace" in text for text in ranked_texts)
 
 
 def test_to_wav_roundtrip() -> None:
@@ -228,3 +305,30 @@ def test_piper_warm_init_loads_single_threaded_tones(monkeypatch: pytest.MonkeyP
     piper_module._warm_init(SpeechSettings())
     assert recorded["ort_threads"] == 1
     assert piper_module._WARM_TONES == {2: piper_module._WARM_TONES[2]}
+
+
+def test_fired_rule_counts_reads_only_fired_and_handles_missing_or_corrupt(tmp_path: Path) -> None:
+    import sqlite3
+
+    from pitwall.cli.voice import _fired_rule_counts
+
+    assert _fired_rule_counts(tmp_path / "missing.sqlite") == {}
+
+    db_path = tmp_path / "calls.sqlite"
+    with sqlite3.connect(db_path) as con:
+        con.execute("CREATE TABLE calls (rule_id TEXT, outcome TEXT)")
+        con.executemany(
+            "INSERT INTO calls (rule_id, outcome) VALUES (?, ?)",
+            [
+                ("pace_check", "fired"),
+                ("pace_check", "fired"),
+                ("pace_check", "suppressed"),
+                ("box_now", "fired"),
+                ("", "fired"),
+            ],
+        )
+    assert _fired_rule_counts(db_path) == {"pace_check": 2, "box_now": 1}
+
+    bad_db = tmp_path / "bad.sqlite"
+    bad_db.write_text("not a sqlite database", encoding="utf-8")
+    assert _fired_rule_counts(bad_db) == {}

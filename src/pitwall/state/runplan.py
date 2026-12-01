@@ -6,7 +6,8 @@ line crossing of a hot lap."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import math
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 # Lap kinds within a run.
@@ -124,9 +125,67 @@ def mistakes_text(
     if lost:
         worst_ms, sector = max(lost)
         if worst_ms > 0 and worst_ms >= loss_min_ms:
-            amount = "under a tenth" if worst_ms < 50 else f"{worst_ms / 1000:.1f}"
+            # Finite spoken vocabulary (pitwall voice warm): sub-half-second
+            # losses share one phrase, larger ones land on a 0.5 s grid.
+            if worst_ms < 500:
+                amount = "under half a second"
+            else:
+                amount = f"{round(worst_ms / 500) / 2:.1f}".removesuffix(".0")
             parts.append(f"{amount} lost in sector {sector} to your best")
     return ", ".join(parts)
+
+
+def run_plan_why(
+    reason: str,
+    *,
+    ers_pct: float,
+    hot_wheel: str,
+    hot_temp_c: float,
+    minutes_left: float,
+) -> str:
+    """The 'why' stem of a run-plan call ("Battery's 40", "You're safe").
+    Percent and temp land on a 5-step grid so the spoken set stays finite
+    (pitwall voice warm); "" for reasons with nothing to explain."""
+    if reason == "battery":
+        return f"Battery's {round(ers_pct / 5) * 5:.0f}"
+    if reason == "tyres":
+        return f"{hot_wheel}'s at {round(hot_temp_c / 5) * 5:.0f}"
+    if reason == "time":
+        if 5.0 <= minutes_left <= 60.0:
+            minutes_left = round(minutes_left / 5) * 5
+        return f"{minutes_left:.0f} minutes left"
+    if reason == "fuel":
+        return "No fuel for another lap"
+    if reason == "flag":
+        return "That's the flag"
+    if reason == "invalid":
+        return "Next lap's gone too, track limits"
+    if reason == "safe":
+        return "You're safe"
+    return ""
+
+
+def cool_tyre_hint_text(
+    temps: Sequence[float],
+    low_c: float,
+    high_c: float,
+    wheel_names: Sequence[str],
+) -> str:
+    """Cool-lap tyre guidance from inner temps (RL, RR, FL, FR order).
+    Temps land on a 5-degree grid before comparing and rendering, so the
+    spoken set stays finite (pitwall voice warm)."""
+    grid = tuple(round(t / 5) * 5 if math.isfinite(t) else t for t in temps)
+    if not all(math.isfinite(t) for t in grid):
+        return ""
+    hot_i = max(range(4), key=lambda i: grid[i])
+    if grid[hot_i] > high_c:
+        return f"{wheel_names[hot_i]} {grid[hot_i]:.0f}, off the kerbs"
+    if min(grid) < low_c:
+        cold_i = min(range(4), key=lambda i: grid[i])
+        return f"{wheel_names[cold_i]} {grid[cold_i]:.0f}, keep heat in it"
+    fronts = round((grid[2] + grid[3]) / 10) * 5
+    rears = round((grid[0] + grid[1]) / 10) * 5
+    return f"tyres in the window, fronts {fronts:.0f}, rears {rears:.0f}"
 
 
 class RunTracker:
