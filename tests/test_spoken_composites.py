@@ -34,10 +34,8 @@ VOCAB = make_vocab(
 WHEELS = ("rear left", "rear right", "front left", "front right")
 
 COVERED = (
-    "fastest_lap_spoken",
     "run_plan_why",
     "cool_tyre_hint",
-    "last_hot_mistakes",
     "pressure_advice_text",
 )
 
@@ -54,30 +52,28 @@ def test_domain_nonempty(slot: str) -> None:
     assert all(isinstance(text, str) for text in values)
 
 
-@pytest.mark.parametrize("slot", ("finish_details", "final_details", "pit_plan_reason"))
+@pytest.mark.parametrize(
+    "slot",
+    (
+        "finish_details",
+        "final_details",
+        "pit_plan_reason",
+        "fastest_lap_spoken",
+        "last_hot_mistakes",
+    ),
+)
 def test_domain_stays_volatile(slot: str) -> None:
     assert domain(slot, "", VOCAB) is None
 
 
-def test_spoken_lap_time_whole_seconds() -> None:
-    assert spoken_lap_time(79_195) == "1 minute 19 seconds"
-    assert spoken_lap_time(59_600) == "1 minute 0 seconds"
+def test_spoken_lap_time_tenths() -> None:
+    assert spoken_lap_time(79_195) == "1 minute 19.2 seconds"
+    assert spoken_lap_time(59_600) == "59.6 seconds"
     assert spoken_lap_time(45_000) == "45 seconds"
     assert spoken_lap_time(0) == "?"
     assert spoken_lap_time(-1) == "?"
     assert spoken_lap_time(math.inf) == "?"
     assert spoken_lap_time(math.nan) == "?"
-
-
-def test_lap_time_domain_matches_producer() -> None:
-    values = domain("fastest_lap_spoken", "", VOCAB)
-    assert "1 minute 19 seconds" in values and "?" in values
-    rng = random.Random(1)
-    for _ in range(2000):
-        assert spoken_lap_time(rng.uniform(65_000, 125_000)) in values
-    # Outside the 65-125 s grid the string still renders but stays volatile.
-    assert spoken_lap_time(45_000) not in values
-    assert spoken_lap_time(400_000) not in values
 
 
 def test_run_plan_why_bucketing() -> None:
@@ -122,6 +118,13 @@ def test_cool_tyre_hint_bucketing() -> None:
     assert cool_tyre_hint_text((90.0, 95.0, 95.0, 100.0), low, high, WHEELS) == (
         "tyres in the window, fronts 100, rears 90"
     )
+    # Boundary temps are compared raw against the window, not pre-rounded.
+    assert cool_tyre_hint_text((87.6, 95.0, 95.0, 95.0), 88.0, 102.0, WHEELS) == (
+        "rear left 90, keep heat in it"
+    )
+    assert cool_tyre_hint_text((95.0, 102.4, 95.0, 95.0), 88.0, 102.0, WHEELS) == (
+        "rear right 100, off the kerbs"
+    )
 
 
 def test_cool_tyre_hint_domain_covers_producer() -> None:
@@ -142,39 +145,14 @@ def test_mistakes_text_bucketing() -> None:
     assert mistakes_text(lap, (19_200, 39_700, 15_600)) == (
         "2 lock-ups, a spin, lap invalid, 1.5 lost in sector 1 to your best"
     )
-    # Sub-half-second losses share one phrase; "under a tenth" is gone.
     clean = HotLap(75_400, 19_200, 39_700, 15_650, 50.0, 2.0, 0, 0, False)
     assert mistakes_text(clean, (19_200, 39_700, 15_600), sector_loss_call_ms=50.0) == (
-        "under half a second lost in sector 3 to your best"
+        "0.1 lost in sector 3 to your best"
     )
-
-
-def test_mistakes_domain_covers_producer() -> None:
-    values = domain("last_hot_mistakes", "", VOCAB)
-    assert "" in values
-    assert "a lock-up, 1.5 lost in sector 1 to your best" in values
-    ref = (20_000, 30_000, 25_000)
-    rng = random.Random(4)
-    for _ in range(3000):
-        mine = [ref[i] + rng.randint(0, 9000) if rng.random() < 0.7 else ref[i] for i in range(3)]
-        lap = HotLap(
-            sum(mine),
-            mine[0],
-            mine[1],
-            mine[2],
-            rng.uniform(0, 100),
-            rng.uniform(0, 100),
-            rng.randint(0, 4),
-            rng.randint(0, 2),
-            rng.random() < 0.3,
-        )
-        text = mistakes_text(
-            lap,
-            ref,
-            sector_loss_call_ms=rng.choice((50.0, 100.0)),
-            theoretical_best_s=ref,
-        )
-        assert text in values
+    tiny = HotLap(75_400, 19_200, 39_700, 15_630, 50.0, 2.0, 0, 0, False)
+    assert mistakes_text(tiny, (19_200, 39_700, 15_600), sector_loss_call_ms=20.0) == (
+        "under a tenth lost in sector 3 to your best"
+    )
 
 
 def test_pressure_text_bucketing() -> None:
@@ -227,8 +205,8 @@ def test_pressure_domain_covers_producer() -> None:
 
 def test_expand_uses_new_domains() -> None:
     assert len(expand("{run_plan_why}", 1, VOCAB)) == 83
-    assert len(domain("cool_tyre_hint", "", VOCAB) or ()) == 204
+    assert len(domain("cool_tyre_hint", "", VOCAB) or ()) == 212
     assert expand("{run_plan_why}. Cool lap", 1, VOCAB) != []
-    assert expand("{fastest_lap_spoken}", 1, VOCAB) != []
-    # finish_details stays volatile, so the template still cannot expand.
+    # Volatile composites cannot expand.
+    assert expand("{fastest_lap_spoken}", 1, VOCAB) == []
     assert expand("Flag. {finish_details}", 1, VOCAB) == []

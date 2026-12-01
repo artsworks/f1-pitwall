@@ -720,9 +720,9 @@ def test_voice_warm_auto_resolves_null_and_piper(monkeypatch, capsys) -> None:  
             False,
         ),
         ("Gap ahead 1.5", ["Gap ahead {gap_ahead_s:.1f}"], True),
-        ("Gap ahead 1.2", ["Gap ahead {gap_ahead_s:.1f}"], False),
+        ("Gap ahead 2.3", ["Gap ahead {gap_ahead_s:.1f}"], False),
         (
-            "Battery 50. Keep harvesting",
+            "Battery 40. Keep harvesting",
             ["Battery {ers_store_pct:.0f}. Keep harvesting"],
             True,
         ),
@@ -760,8 +760,9 @@ def test_reusable_uses_vocab_domains() -> None:
         thresholds={"track_limits_flag_warnings": 3},
     )
     gap = ["{rival_ahead_name} ahead, {gap_ahead_s:.1f}"]
+    assert _reusable("VERSTAPPEN ahead, 1.2", gap, vocab)
     assert _reusable("VERSTAPPEN ahead, 1.5", gap, vocab)
-    assert not _reusable("VERSTAPPEN ahead, 1.2", gap, vocab)
+    assert not _reusable("VERSTAPPEN ahead, 2.3", gap, vocab)
     assert not _reusable("CUSTOM ahead, 1.5", gap, vocab)
     assert not _reusable("VERSTAPPEN ahead, 1.5", gap)
     limits = [

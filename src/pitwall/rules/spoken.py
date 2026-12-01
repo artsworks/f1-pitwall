@@ -25,15 +25,12 @@ from functools import cache
 from typing import Any
 
 from pitwall.config.thresholds import pressure_window
-from pitwall.state.pressure import _ORDER as _PRESSURE_ORDER
-from pitwall.state.pressure import PressureCall, pressure_text
+from pitwall.state.pressure import CORNER_ORDER, PressureCall, pressure_text
 from pitwall.state.runplan import (
-    HotLap,
     cool_tyre_hint_text,
-    mistakes_text,
     run_plan_why,
 )
-from pitwall.strategy.pace import amount_words, pace_words, pace_words_self, spoken_lap_time
+from pitwall.strategy.pace import amount_words, pace_words, pace_words_self
 from pitwall.strategy.plans import WORDS, StrategyPlan
 from pitwall.strategy.plans import spoken as _plan_spoken
 
@@ -55,10 +52,14 @@ def make_vocab(
 
 # Non-uniform numeric grids: fine steps in tight racing, coarser further out.
 # Values outside [grid[0], grid[-1]] pass through unquantized.
+_CLOSE_GAP_GRID = tuple(round(i * 0.1, 1) for i in range(1, 21))
 _GRIDS: dict[str, tuple[float, ...]] = {
-    "gap_ahead_s": (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
-    "gap_behind_s": (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
-    "teammate_stack_gap_s": (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
+    "gap_ahead_s": (*_CLOSE_GAP_GRID, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
+    "gap_behind_s": (*_CLOSE_GAP_GRID, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
+    "teammate_stack_gap_s": (*_CLOSE_GAP_GRID, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0),
+    "teammate_gap_s": (*_CLOSE_GAP_GRID, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0),
+    "traffic_ahead_s": (*_CLOSE_GAP_GRID, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0),
+    "fastest_lap_gap_s": _CLOSE_GAP_GRID,
     "safety_car_delta_s": (
         -15.0,
         -12.0,
@@ -74,7 +75,7 @@ _GRIDS: dict[str, tuple[float, ...]] = {
         -1.0,
         -0.5,
     ),
-    "pit_plan_gain_s": (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0),
+    "pit_plan_gain_s": (0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0),
     "fuel_short_laps": (0.5, 1.0, 2.0, 3.0, 4.0),
 }
 
@@ -83,11 +84,8 @@ _GRIDS: dict[str, tuple[float, ...]] = {
 # unquantized and does not appear in domain().
 _BUCKETS: dict[str, tuple[float, float, float]] = {
     # Seconds, unsigned (gaps, margins, waits).
-    "teammate_gap_s": (0.0, 5.0, 0.5),
-    "traffic_ahead_s": (0.0, 5.0, 0.5),
     "traffic_behind_s": (0.5, 10.0, 0.5),
     "hot_car_behind_s": (0.5, 5.0, 0.5),
-    "fastest_lap_gap_s": (0.0, 2.0, 0.5),
     "penalty_need_s": (1.0, 20.0, 1.0),
     "penalty_stop_time_s": (5.0, 30.0, 5.0),
     "pole_gap_s": (0.5, 10.0, 0.5),
@@ -250,19 +248,34 @@ _DAMAGE_ATTRS = frozenset(
 )
 _DAMAGE_BOUNDS = (0, 100, 20)
 
+_DRIVER_NAME_SLOTS = frozenset(
+    {
+        "battle_result_name",
+        "contact_name",
+        "fastest_lap_name",
+        "penalty_threat_name",
+        "pit_plan_rival_name",
+        "rival_ahead_name",
+        "rival_behind_name",
+        "rival_pit_exit_name",
+        "teammate_name",
+        "traffic_ahead_name",
+        "traffic_behind_name",
+    }
+)
+
 _PLAN_SLOTS = {"plan_spoken", "plan_b_spoken", "plan_c_spoken"}
 _PACE_SLOTS = {"battle_pace_ahead", "battle_pace_behind"}
 _PACE_SELF_SLOTS = {"pace_delta"}
 _AMOUNT_SLOTS = {"crossover_gap", "crossover_rate", "field_lap_trend"}
-_LAP_TIME_SLOTS = {"fastest_lap_spoken"}
 _RUN_WHY_SLOTS = {"run_plan_why"}
 _COOL_HINT_SLOTS = {"cool_tyre_hint"}
-_MISTAKES_SLOTS = {"last_hot_mistakes"}
 _PRESSURE_SLOTS = {"pressure_advice_text"}
 # Intentionally uncovered composites (domain stays None):
+# - fastest_lap_spoken / last_hot_mistakes keep tenth-of-a-second precision
+#   for live callouts and qualifying coaching.
 # - finish_details / final_details join optional sentences over unbounded
-#   road gaps and positions (numbers are bucketed to 0.5 s at the producer,
-#   but the sentence-product space is not worth enumerating).
+#   road gaps and positions.
 # - pit_plan_reason embeds rejoin positions, driver names and compound names
 #   (~100k-product space).
 
@@ -410,14 +423,6 @@ def _amount_domain() -> tuple[str, ...]:
 
 
 @cache
-def _lap_time_domain() -> tuple[str, ...]:
-    """spoken_lap_time over whole seconds 65 s-125 s, covering realistic
-    race lap times; out-of-range times render but stay volatile."""
-    grid = range(65_000, 125_001, 1000)
-    return ("?",) + tuple(sorted({spoken_lap_time(ms) for ms in grid}))
-
-
-@cache
 def _run_plan_why_domain() -> tuple[str, ...]:
     """run_plan_why over every Plan.reason plus confirm_push's "driver":
     ers 0-80 on the 5 % grid, each wheel x 90-140 on the 5-degree temp grid,
@@ -451,14 +456,16 @@ def _pressure_pairs(thresholds: Mapping[str, Any]) -> tuple[tuple[float, float],
 
 def _cool_hint_inputs(low: float, high: float) -> Iterable[tuple[float, ...]]:
     """A covering input set for cool_tyre_hint_text on the 5-degree temp
-    grid: each wheel as strict hottest/coldest (covers both wheel branches)
-    plus every all-in-window 4-tuple (covers the averaged form). Temps
-    outside 40-160 still render but stay volatile."""
+    grid plus boundary temps just outside [low, high]: each wheel as strict
+    hottest/coldest (covers both wheel branches) plus every all-in-window
+    4-tuple (covers the averaged form). Temps outside 40-160 still render
+    but stay volatile."""
     grid = list(range(40, 161, 5))
     in_window = [t for t in grid if low <= t <= high]
     fill = in_window[0] if in_window else grid[0]
+    probe_temps: list[float] = [*grid, low - 0.1, high + 0.1]
     for i in range(4):
-        for t in grid:
+        for t in probe_temps:
             for other in (max(40, t - 5), min(160, t + 5), fill, t):
                 yield tuple(float(t if j == i else other) for j in range(4))
     yield from itertools.product(in_window, repeat=4)
@@ -478,30 +485,6 @@ def _cool_hint_domain(pairs: tuple[tuple[float, float], ...]) -> tuple[str, ...]
 
 
 @cache
-def _mistakes_domain() -> tuple[str, ...]:
-    """mistakes_text over synthetic HotLaps: lock-ups 0-4, spins 0-2, the
-    invalid flag, and a worst-sector loss in each sector ("under half a
-    second" or 0.5 s steps to 10 s), gated at the mindset
-    sector_loss_call_ms values {50, 100}. Counts or losses beyond these
-    bounds still render but stay volatile."""
-    ref = (20_000, 30_000, 25_000)
-    losses_ms: list[int | None] = [None, 100, *range(500, 10_001, 500)]
-    out = set()
-    for lockups, spins, invalid in itertools.product(range(5), range(3), (False, True)):
-        for sector in range(3):
-            for loss_ms in losses_ms:
-                mine = list(ref)
-                if loss_ms is not None:
-                    mine[sector] += loss_ms
-                lap = HotLap(
-                    sum(mine), mine[0], mine[1], mine[2], 64.0, 6.0, lockups, spins, invalid
-                )
-                for gate in (50.0, 100.0):
-                    out.add(mistakes_text(lap, ref, sector_loss_call_ms=gate))
-    return tuple(sorted(out))
-
-
-@cache
 def _pressure_domain() -> tuple[str, ...]:
     """pressure_text over synthetic PressureCalls: each corner absent,
     moving by a 0.2-grid delta within +-1.0 psi (covers the native
@@ -509,8 +492,8 @@ def _pressure_domain() -> tuple[str, ...]:
     render but stay volatile."""
     deltas = tuple(round(0.2 * i, 1) for i in range(-5, 6) if i)
     kinds: list[float | str | None] = [None, "min", "max", *deltas]
-    order = tuple(corner for corner, _ in _PRESSURE_ORDER)
-    names = dict(_PRESSURE_ORDER)
+    order = tuple(corner for corner, _ in CORNER_ORDER)
+    names = dict(CORNER_ORDER)
     out = set()
     for combo in itertools.product(kinds, repeat=4):
         calls = tuple(
@@ -703,7 +686,7 @@ def domain(slot: str, spec: str, vocab: Vocab) -> tuple[str, ...] | None:
         return _rendered(_grid(*_DAMAGE_BOUNDS), spec)
     if slot in _ENUMS:
         return _rendered(_ENUMS[slot], spec)
-    if slot.endswith("_name"):
+    if slot in _DRIVER_NAME_SLOTS:
         return _rendered(vocab.drivers, spec)
     if slot in _GRIDS:
         return _rendered(_GRIDS[slot], spec)
@@ -721,14 +704,10 @@ def domain(slot: str, spec: str, vocab: Vocab) -> tuple[str, ...] | None:
         return _rendered(_pace_self_domain(), spec)
     if slot in _AMOUNT_SLOTS:
         return _rendered(_amount_domain(), spec)
-    if slot in _LAP_TIME_SLOTS:
-        return _rendered(_lap_time_domain(), spec)
     if slot in _RUN_WHY_SLOTS:
         return _rendered(_run_plan_why_domain(), spec)
     if slot in _COOL_HINT_SLOTS:
         return _rendered(_cool_hint_domain(_pressure_pairs(vocab.thresholds)), spec)
-    if slot in _MISTAKES_SLOTS:
-        return _rendered(_mistakes_domain(), spec)
     if slot in _PRESSURE_SLOTS:
         return _rendered(_pressure_domain(), spec)
     return None

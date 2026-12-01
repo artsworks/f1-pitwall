@@ -11,9 +11,12 @@ VOCAB = make_vocab(
 
 
 def test_quantize_gap_bucket_fixed_point() -> None:
-    assert quantize("gap_ahead_s", 1.24) == 1.0
-    assert quantize("gap_ahead_s", 1.26) == 1.5
-    assert quantize("gap_ahead_s", 1.27) == 1.5
+    assert quantize("gap_ahead_s", 0.2) == 0.2
+    assert quantize("gap_ahead_s", 0.3) == 0.3
+    assert quantize("gap_ahead_s", 0.9) == 0.9
+    assert quantize("gap_ahead_s", 1.24) == 1.2
+    assert quantize("gap_ahead_s", 1.26) == 1.3
+    assert quantize("gap_ahead_s", 0.04) == 0.04
 
 
 def test_quantize_passthrough() -> None:
@@ -87,13 +90,16 @@ def test_domain_name_slots_use_drivers() -> None:
     words = domain("rival_ahead_name", "", VOCAB)
     assert words == ("VERSTAPPEN", "PÉREZ", "NORRIS")
     assert domain("teammate_compound_name", "", VOCAB) is not None  # enum, not a driver
+    assert domain("track_name", "", VOCAB) is None
 
 
 def test_domain_numeric() -> None:
     gaps = domain("gap_ahead_s", ".1f", VOCAB)
     assert gaps is not None
-    assert "1.0" in gaps and "0.5" in gaps and "15.0" in gaps
-    assert "0.1" not in gaps and "15.5" not in gaps
+    assert "0.1" in gaps and "0.5" in gaps and "1.0" in gaps and "15.0" in gaps
+    assert "0.0" not in gaps and "15.5" not in gaps
+    gains = domain("pit_plan_gain_s", ".1f", VOCAB)
+    assert gains is not None and "0.0" not in gains and "0.5" in gains
     margins = domain("penalty_margin_s", ".1f", VOCAB)
     assert margins is not None
     assert "-2.5" in margins and "-15.0" in margins
@@ -182,7 +188,7 @@ def test_domain_none_for_deferred_and_unknown(slot: str) -> None:
 
 def test_quantize_domain_consistency() -> None:
     # Every bucketed render lands inside domain().
-    for raw in (0.01, 0.7, 1.24, 1.26, 3.3, 9.9, 14.9, 15.0):
+    for raw in (0.11, 0.7, 1.24, 1.26, 3.3, 9.9, 14.9, 15.0):
         rendered = f"{quantize('gap_ahead_s', raw):.1f}"
         assert rendered in (domain("gap_ahead_s", ".1f", VOCAB) or ())
 
@@ -260,7 +266,7 @@ def test_rule_engine_quantizes_say_only_and_preserves_raw_inputs() -> None:
     raw_damage = Damage(front_left_wing=24)
     snap = Snapshot(now=1.0, gap_ahead_s=1.24, damage=raw_damage)
     (candidate,) = engine.evaluate(snap).candidates
-    assert candidate.text == "Gap 1, 1.0, wing 20"
+    assert candidate.text == "Gap 1.2, 1.2, wing 20"
     assert candidate.brief == "Gap 1.24, wing 24"
     assert candidate.inputs["gap_ahead_s"] == 1.24
     assert candidate.inputs["damage"]["front_left_wing"] == 24
@@ -288,8 +294,10 @@ def test_tightened_domains_and_out_of_domain_passthrough() -> None:
 
 
 def test_nonuniform_grid_quantization() -> None:
-    # Fine 0.5 s steps up to 3 s, 1 s steps 3..6 s, coarser 8/10/15 s, passthrough >15 s.
-    assert quantize("gap_ahead_s", 1.24) == 1.0
+    # Fine 0.1 s steps 0.1..2.0 s, 0.5 s at 2.5..3 s, 1 s steps 3..6 s,
+    # 8/10/15 s, passthrough <0.1 or >15 s.
+    assert quantize("gap_ahead_s", 1.24) == 1.2
+    assert quantize("gap_ahead_s", 2.4) == 2.5
     assert quantize("gap_ahead_s", 3.4) == 3.0
     assert quantize("gap_ahead_s", 3.6) == 4.0
     assert quantize("gap_ahead_s", 7.1) == 8.0
@@ -315,17 +323,17 @@ def test_extract_bounds_and_filtered_expand() -> None:
     assert bounds["engine_temp_c"] == ((">=", 128.0),)
 
     # 128.0 is reachable via 130 (Voronoi cell [127.5, 132.5]), 125 has hi=127.5 < 128.0.
-    # gap_ahead_s: 0.0 has hi=0.25 > 0.0, 0.5, 1.0, 1.5 has lo=1.25 > 1.0 -> {0.0, 0.5, 1.0}.
+    # gap_ahead_s: 0.1..1.0 are all in (0, 1.0], 1.1 has lo=1.05 > 1.0 -> 10 values.
     phrases = expand(
         "Engine {engine_temp_c:.0f}, {gap_ahead_s:.1f}",
         2,
         VOCAB,
         bounds=bounds,
     )
-    assert len(phrases) == 7 * 3
+    assert len(phrases) == 7 * 10
     assert ("Engine 130, 0.5", 2) in phrases
     assert all("Engine 125" not in text for text, _ in phrases)
-    assert all("1.5" not in text for text, _ in phrases)
+    assert all("1.1" not in text for text, _ in phrases)
 
     # Semantic flags in `when`.
     sem = extract_bounds("overtake_available and energy_mode == 'over'", thresholds)

@@ -244,7 +244,7 @@ _FORMATTER = string.Formatter()
 def _template_cap(priority: int, *, is_race: bool) -> int:
     if not is_race:
         return 25
-    return {1: 100, 2: 70, 3: 30}.get(priority, 30)
+    return {1: 250, 2: 70, 3: 30}.get(priority, 30)
 
 
 def common_phrases(

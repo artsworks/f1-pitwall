@@ -125,12 +125,7 @@ def mistakes_text(
     if lost:
         worst_ms, sector = max(lost)
         if worst_ms > 0 and worst_ms >= loss_min_ms:
-            # Finite spoken vocabulary (pitwall voice warm): sub-half-second
-            # losses share one phrase, larger ones land on a 0.5 s grid.
-            if worst_ms < 500:
-                amount = "under half a second"
-            else:
-                amount = f"{round(worst_ms / 500) / 2:.1f}".removesuffix(".0")
+            amount = "under a tenth" if worst_ms < 50 else f"{worst_ms / 1000:.1f}"
             parts.append(f"{amount} lost in sector {sector} to your best")
     return ", ".join(parts)
 
@@ -172,19 +167,18 @@ def cool_tyre_hint_text(
     wheel_names: Sequence[str],
 ) -> str:
     """Cool-lap tyre guidance from inner temps (RL, RR, FL, FR order).
-    Temps land on a 5-degree grid before comparing and rendering, so the
-    spoken set stays finite (pitwall voice warm)."""
-    grid = tuple(round(t / 5) * 5 if math.isfinite(t) else t for t in temps)
-    if not all(math.isfinite(t) for t in grid):
+    Compare raw temperatures against the window so boundary values are not
+    misclassified; only the spoken numbers land on a 5-degree grid."""
+    if not all(math.isfinite(t) for t in temps):
         return ""
-    hot_i = max(range(4), key=lambda i: grid[i])
-    if grid[hot_i] > high_c:
-        return f"{wheel_names[hot_i]} {grid[hot_i]:.0f}, off the kerbs"
-    if min(grid) < low_c:
-        cold_i = min(range(4), key=lambda i: grid[i])
-        return f"{wheel_names[cold_i]} {grid[cold_i]:.0f}, keep heat in it"
-    fronts = round((grid[2] + grid[3]) / 10) * 5
-    rears = round((grid[0] + grid[1]) / 10) * 5
+    hot_i = max(range(4), key=lambda i: temps[i])
+    if temps[hot_i] > high_c:
+        return f"{wheel_names[hot_i]} {round(temps[hot_i] / 5) * 5:.0f}, off the kerbs"
+    if min(temps) < low_c:
+        cold_i = min(range(4), key=lambda i: temps[i])
+        return f"{wheel_names[cold_i]} {round(temps[cold_i] / 5) * 5:.0f}, keep heat in it"
+    fronts = round((temps[2] + temps[3]) / 10) * 5
+    rears = round((temps[0] + temps[1]) / 10) * 5
     return f"tyres in the window, fronts {fronts:.0f}, rears {rears:.0f}"
 
 

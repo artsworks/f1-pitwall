@@ -597,7 +597,7 @@ def test_out_lap_gap_calls() -> None:
         "dist_to_line_m": 500.0,
     }
     tow = _texts(_engine(), **base, traffic_ahead_kind="flying", traffic_ahead_s=1.2)
-    assert "prep_tow" in tow and "1.0" in tow["prep_tow"]
+    assert "prep_tow" in tow and "1.2" in tow["prep_tow"]
     slow = _texts(_engine(), **base, traffic_ahead_kind="out_lap", traffic_ahead_s=2.0)
     assert "prep_traffic_ahead" in slow and "prep_tow" not in slow
     dirty = _texts(_engine(), **base, traffic_ahead_kind="flying", traffic_ahead_s=0.4)

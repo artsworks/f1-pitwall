@@ -652,6 +652,7 @@ def test_provisional_renderer_plays_foreground_render_and_caches_it(tmp_path: Pa
         _wait_for(lambda: spoken == ["cold"])
         path = speaker._phrase_path((0, "line"))
         assert path is not None
+        _wait_for(path.is_file)
         assert player.played == [path.read_bytes()]
         assert renderer.calls == [("line", 2, False)]
         assert renderer.provisional_calls == 0
@@ -893,6 +894,7 @@ def test_queue_status_reports_queued_calls_and_oldest_age() -> None:
     try:
         speaker.speak(make_call("rendering", text="rendering"))
         assert renderer.entered.wait(1.0)
+        _wait_for(lambda: speaker.queue_status()[0] == 0)
         speaker.speak(make_call("queued", text="queued"))
         count, oldest = speaker.queue_status()
         assert count == 1

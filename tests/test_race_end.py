@@ -250,8 +250,8 @@ def test_final_lap_chqf_and_player_finish():
     _frame(ingest, 4, lap=3, safety=0, formation=0, result=3)
     calls = _calls(engine, state.snapshot(4))
     assert "finish_gained" in calls
-    assert "1.0 to the car ahead" in calls["finish_gained"]
-    assert "2.5 clear behind" in calls["finish_gained"]
+    assert "1.2 to the car ahead" in calls["finish_gained"]
+    assert "2.4 clear behind" in calls["finish_gained"]
     _frame(ingest, 5, lap=3, safety=0, formation=0, result=3)
     assert not FINISH & _calls(engine, state.snapshot(5)).keys()
 
@@ -284,9 +284,9 @@ def test_final_classification_wire_result_gaps_and_fastest():
     for fragment in (
         "P3. ",
         "Up 3 from the grid",
-        "1.0 to the car ahead",
-        "2.5 clear behind",
-        "Fastest lap, 80.0 seconds",
+        "1.2 to the car ahead",
+        "2.4 clear behind",
+        "Fastest lap, 80.2 seconds",
     ):
         assert fragment in text
     ingest.on_datagram(_final(t=31), 31)
@@ -341,8 +341,8 @@ def test_classification_gaps_omit_lapped_cars_and_include_penalties():
     assert "behind" not in state.snapshot(30).final_details
     ingest.on_datagram(_final(penalties_time=1), 30)
     details = state.snapshot(30).final_details
-    assert "2.0 to the car ahead" in details
-    assert "1.5 clear behind" in details
+    assert "2.2 to the car ahead" in details
+    assert "1.4 clear behind" in details
     ingest.on_datagram(_final(best_lap_time_ms=82000, grid_position=2), 30)
     details = state.snapshot(30).final_details
     assert "Fastest lap" not in details

@@ -429,11 +429,6 @@ class WavSpeaker:
         wav, _ = result
         seconds = wav_info(wav)
         result = wav, seconds
-        with self._cache_lock:
-            self._cache[key] = result
-            self._cache.move_to_end(key)
-            if len(self._cache) > CACHE_SIZE:
-                self._cache.popitem(last=False)
         path = self._phrase_path(key)
         if disk and path is not None:
             try:
@@ -442,6 +437,11 @@ class WavSpeaker:
                 if disk_required:
                     raise
                 log.warning("%s phrase cache write failed for %s: %s", self.name, path, exc)
+        with self._cache_lock:
+            self._cache[key] = result
+            self._cache.move_to_end(key)
+            if len(self._cache) > CACHE_SIZE:
+                self._cache.popitem(last=False)
 
     def _cached(self, key: tuple[int, str]) -> tuple[bytes, float] | None:
         with self._cache_lock:

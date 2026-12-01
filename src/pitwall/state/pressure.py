@@ -13,7 +13,12 @@ from dataclasses import dataclass
 
 from pitwall.protocol.layouts import Corners
 
-_ORDER = (("fl", "front left"), ("fr", "front right"), ("rl", "rear left"), ("rr", "rear right"))
+CORNER_ORDER = (
+    ("fl", "front left"),
+    ("fr", "front right"),
+    ("rl", "rear left"),
+    ("rr", "rear right"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +79,7 @@ def pressure_advice(
     cap_pct: float = 0.0,
 ) -> tuple[PressureCall, ...]:
     out: list[PressureCall] = []
-    for key, name in _ORDER:
+    for key, name in CORNER_ORDER:
         t = float(getattr(avg, key))
         if t <= 0:
             continue
@@ -134,7 +139,7 @@ def _group(keys: list[str]) -> list[tuple[str, list[str]]]:
         if all(k in left for k in ks):
             out.append((label, list(ks)))
             left = [k for k in left if k not in ks]
-    out.extend((dict(_ORDER)[k], [k]) for k in left)
+    out.extend((dict(CORNER_ORDER)[k], [k]) for k in left)
     return out
 
 
