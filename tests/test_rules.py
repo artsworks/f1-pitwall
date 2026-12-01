@@ -665,7 +665,7 @@ def test_fastest_lap_level_copy() -> None:
         return next(c.text for c in res.candidates if c.rule.defn.id == "fastest_lap_taken")
 
     assert "level" in text(0.001) and "0.0" not in text(0.001)
-    assert "0.5" in text(0.3)
+    assert "0.3" in text(0.3)
 
 
 def test_last_lap_rules_share_one_cooldown() -> None:

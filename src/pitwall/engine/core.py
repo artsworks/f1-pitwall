@@ -7,7 +7,6 @@ max-speed replay makes identical decisions to 1x (determinism per docs/07).
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import logging
 import math
 import time
@@ -30,7 +29,7 @@ from pitwall.engine.controls import Controls, action_bits
 from pitwall.engine.menu import MenuController
 from pitwall.engine.model import SessionModel
 from pitwall.engine.persistence import SessionWriter
-from pitwall.engine.planning import _STOP_PLANS, Planner
+from pitwall.engine.planning import _STOP_PLANS, Planner, replace_fast
 from pitwall.engine.voice import VoiceController
 from pitwall.ingest import Ingest
 from pitwall.input.menu import DriverMenu
@@ -460,7 +459,7 @@ class Engine:
 
     def _tick(self, now: float) -> list[Call]:
         self.model._sync_run_fuel()
-        self.ctx.store.poll(now)
+        self.ctx.store.poll()
         self.controls.sync_volume_steps()
         self.controls.sync_input()
         self.setup_advisor.refresh_rules(self.ctx.store.current().setup_rules)
@@ -482,7 +481,12 @@ class Engine:
         self.model._update_model()
         snapshot = self.battle._battle(self.planner._plan(self.ctx.state.snapshot(now)))
         self._update_setup_stop_wing()
-        snapshot = dataclasses.replace(snapshot, **self.setup_advisor.snapshot_fields())
+        setup_fields = self.setup_advisor.snapshot_fields()
+        balance = self.menu_controller.driver_balance(snapshot.lap_num)
+        if balance != snapshot.driver_balance:
+            snapshot = replace_fast(snapshot, driver_balance=balance, **setup_fields)
+        elif setup_fields:
+            snapshot = replace_fast(snapshot, **setup_fields)
         uid = self.ctx.state.session_uid
         if (
             snapshot.session_ended
@@ -496,9 +500,6 @@ class Engine:
         press = self.controls.detector.tick(now)
         if press is not None:
             self.controls._press_queue.append(press)
-        balance = self.menu_controller.driver_balance(snapshot.lap_num)
-        if balance != snapshot.driver_balance:
-            snapshot = dataclasses.replace(snapshot, driver_balance=balance)
         self.ctx.last_snapshot = snapshot
         for p in self.controls._press_queue:
             if p.kind == "volume":

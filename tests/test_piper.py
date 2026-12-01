@@ -150,8 +150,20 @@ def test_common_phrases_prioritizes_rule_counts_and_stays_under_budget() -> None
 
     settings = ConfigStore(isolated=True).current()
     vocab = make_vocab(drivers=settings.speech.warm_drivers, thresholds=settings.thresholds)
+    default_phrases = common_phrases(settings.speech.warm_phrases, vocab=vocab)
+    assert len(default_phrases) <= 1_450
+    assert len(default_phrases) < 1_500
+
     all_phrases = common_phrases(100_000, vocab=vocab)
-    assert len(all_phrases) < 7_500
+    assert len(all_phrases) < 3_500
+    assert not any(" 0.0 " in f" {text} " or text.startswith("0.0 ") for text, _ in all_phrases)
+
+    # Previously over_cap race-critical templates are now unlocked and expanded.
+    all_texts = {text for text, _ in all_phrases}
+    assert any(text.startswith("Last lap. VERSTAPPEN, 0.5.") for text in all_texts)
+    assert any(text.startswith("Final lap, VERSTAPPEN 0.5 back.") for text in all_texts)
+    assert any("on older tyres. He'll fade" in text for text in all_texts)
+    assert any(text.startswith("Tyres are in, 80 and 80.") for text in all_texts)
 
     unranked_idx = next(i for i, (text, _) in enumerate(all_phrases) if "expected pace" in text)
     tight_limit = max(1, unranked_idx - 50)

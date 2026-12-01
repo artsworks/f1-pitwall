@@ -42,19 +42,32 @@ def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_YAML_DIR_CACHE: dict[
+    tuple[Path, Path | None],
+    tuple[tuple[tuple[Path, int], ...], dict[str, Any]],
+] = {}
+
+
 def _load_yaml_dir(path: Path, *, exclude_dir: Path | None = None) -> dict[str, Any]:
     merged: dict[str, Any] = {}
     if not path.is_dir():
         return merged
-    files = (f for f in path.rglob("*.yaml") if exclude_dir is None or exclude_dir not in f.parents)
-    for f in sorted(files, key=lambda p: (p.stem != "shared", str(p))):
+    files = [f for f in path.rglob("*.yaml") if exclude_dir is None or exclude_dir not in f.parents]
+    files.sort(key=lambda p: (p.stem != "shared", str(p)))
+    sig = tuple((f, f.stat().st_mtime_ns) for f in files)
+    cache_key = (path, exclude_dir)
+    cached = _YAML_DIR_CACHE.get(cache_key)
+    if cached is not None and cached[0] == sig:
+        return copy.deepcopy(cached[1])
+    for f in files:
         data = _load_yaml(f.read_text(encoding="utf-8")) or {}
         rules = data.get("rules")
         if rules and merged.get("rules"):
             merged["rules"] = merged["rules"] + rules
             data = {k: v for k, v in data.items() if k != "rules"}
         merged = _deep_merge(merged, data)
-    return merged
+    _YAML_DIR_CACHE[cache_key] = (sig, merged)
+    return copy.deepcopy(merged)
 
 
 def profile_path() -> Path | None:

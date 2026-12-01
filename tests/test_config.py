@@ -164,7 +164,7 @@ def test_profile_unknown_bit_key_keeps_volume_cycle(tmp_path: Path, monkeypatch)
 def test_warm_phrases_default_and_profile_override(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.setenv("PITWALL_PROFILE", str(tmp_path / "missing.yaml"))
     speech = ConfigStore().current().speech
-    assert speech.warm_phrases == 5000
+    assert speech.warm_phrases == 1450
     assert speech.warm_workers is None
     assert "VERSTAPPEN" in speech.warm_drivers and "PÉREZ" in speech.warm_drivers
     profile = tmp_path / "profile.yaml"

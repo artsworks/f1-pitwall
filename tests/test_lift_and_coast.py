@@ -117,7 +117,7 @@ def test_thermal_replay_hysteresis_and_air(rule_id, telemetry, mid, cold, field,
     call = _call(rules, hot, rule_id)
     assert call is not None
     assert call.inputs.get(field) == expected
-    assert "Norris" in call.text and "0.5" in call.text
+    assert "Norris" in call.text and "0.6" in call.text
     if rule_id == "brake_temp_high":
         assert call.inputs.get("brake_temp_corner") == "Front left"
     assert _call(rules, _replay_snapshot(mid, {}), rule_id) is None
@@ -129,7 +129,7 @@ def test_thermal_replay_hysteresis_and_air(rule_id, telemetry, mid, cold, field,
     assert _call(_rules(rule_id), replace(hot, _ages={}), rule_id) is None
     practice = _replay_snapshot(telemetry, {}, gap_ms=600, session_type=1)
     call = _call(_rules(rule_id), practice, rule_id)
-    assert call is not None and "0.5" in call.text
+    assert call is not None and "0.6" in call.text
     assert "air" in call.text.lower() or "tow" in call.text.lower()
 
 
@@ -177,7 +177,7 @@ def test_fuel_target(margin, lap, rule_id):
     assert call.inputs.get("fuel_save_kg_per_lap") == pytest.approx(expected)
     assert "kg a lap" in call.text
     if rule_id == "fuel_short":
-        assert "+0.5 MJ" in call.text and "lift" in call.text.lower()
+        assert "+0.0 MJ" in call.text and "lift" in call.text.lower()
 
 
 def test_recording_replay_dispatches_calls(tmp_path):

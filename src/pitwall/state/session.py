@@ -265,12 +265,6 @@ def _round50(m: float) -> float:
     return m if math.isinf(m) else round(m / 50) * 50.0
 
 
-def _half_s(seconds: float) -> float:
-    """Coarsen a spoken finish/detail gap onto a half-second grid so repeat
-    results render identically (pitwall voice warm)."""
-    return round(seconds * 2) / 2
-
-
 # session_time regression larger than this counts as a flashback/rewind.
 REWIND_THRESHOLD_S = 1.0
 
@@ -1734,9 +1728,7 @@ class SessionState:
                     for c in pkt.cars
                 )
             ):
-                details.append(
-                    f"{_half_s(car.delta_to_car_in_front_ms / 1000):.1f} to the car ahead."
-                )
+                details.append(f"{car.delta_to_car_in_front_ms / 1000:.1f} to the car ahead.")
             behind = next((c for c in pkt.cars if c.car_position == car.car_position + 1), None)
             if (
                 behind is not None
@@ -1744,11 +1736,9 @@ class SessionState:
                 and behind.current_lap_num == car.current_lap_num
                 and behind.delta_to_car_in_front_ms > 0
             ):
-                details.append(
-                    f"{_half_s(behind.delta_to_car_in_front_ms / 1000):.1f} clear behind."
-                )
+                details.append(f"{behind.delta_to_car_in_front_ms / 1000:.1f} clear behind.")
             if self._fastest_lap is not None and self._fastest_lap[0] == self._player_idx:
-                details.append(f"Fastest lap, {_half_s(self._fastest_lap[1] / 1000):.1f} seconds.")
+                details.append(f"Fastest lap, {self._fastest_lap[1] / 1000:.1f} seconds.")
             self._finish_details = " ".join(details)
         self.delta_to_car_in_front_ms = car.delta_to_car_in_front_ms
         self.num_pit_stops = car.num_pit_stops
@@ -3372,10 +3362,10 @@ class SessionState:
                     continue
                 gap = offset * (rival.total_race_time + rival.penalties_time - total)
                 if gap > 0:
-                    details.append(f"{_half_s(gap):.1f} {label}.")
+                    details.append(f"{gap:.1f} {label}.")
         best = [c.best_lap_time_ms for c in cars if c.best_lap_time_ms > 0]
         if best and car.best_lap_time_ms == min(best) and best.count(min(best)) == 1:
-            details.append(f"Fastest lap, {_half_s(car.best_lap_time_ms / 1000):.1f} seconds.")
+            details.append(f"Fastest lap, {car.best_lap_time_ms / 1000:.1f} seconds.")
         return dict(final_position=car.position, final_details=" ".join(details))
 
     def _race_view(
