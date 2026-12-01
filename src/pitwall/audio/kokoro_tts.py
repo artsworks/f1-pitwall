@@ -9,22 +9,27 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
+from pitwall.audio.kokoro_phonemes import (
+    PHONEMES_VERSION,
+    kokoro_pauses,
+    shape_kokoro_phonemes,
+)
 from pitwall.audio.piper_tts import lazy_piper_tones
 from pitwall.audio.wav_speaker import (
+    RENDER_VERSION,
     Player,
     WarmProcess,
     WavSpeaker,
     default_player,
     default_warm_workers,
-    radio_blip,
+    pad_speech,
+    prepare_speech_text,
     to_wav,
 )
 from pitwall.config.models import SpeechSettings
@@ -41,7 +46,6 @@ PRESIZE_TEXT = (
     "Box at the end of this lap for hards, we go to the end, expect to come out in clean air "
     "with a four second gap behind."
 )
-_ERS = re.compile(r"\bERS\b")
 log = logging.getLogger(__name__)
 
 
@@ -83,6 +87,8 @@ class KokoroRenderer:
         self._cpu_factory = cpu_factory
         self._cpu_kokoro: Any = None
         self._cpu_lock = threading.Lock()
+        self._phoneme_cache: OrderedDict[tuple[str, str], str] = OrderedDict()
+        self._phoneme_lock = threading.Lock()
         self._provisional_source = provisional_source
         self._gpu_failures = 0
         self.warm_parallelism = "process" if warm_process is not None else None
@@ -126,17 +132,32 @@ class KokoroRenderer:
         return samples, sample_rate
 
     def render(self, text: str, priority: int, *, background: bool = False) -> tuple[bytes, float]:
-        spoken = _ERS.sub("E R S", text)
-        options = {
+        spoken = prepare_speech_text(text)
+        options: dict[str, Any] = {
             "voice": self._settings.kokoro_voice,
             "speed": _speed(self._settings, priority),
             "lang": self._settings.kokoro_lang,
         }
-        samples, sample_rate = self._create(spoken, options)
+        payload = spoken
+        tokenizer = getattr(self._kokoro, "tokenizer", None)
+        if self._settings.kokoro_prosody and tokenizer is not None:
+            with self._phoneme_lock:
+                shaped = shape_kokoro_phonemes(
+                    spoken,
+                    tokenizer,
+                    lang=self._settings.kokoro_lang,
+                    priority=priority,
+                    cache=self._phoneme_cache,
+                )
+            if shaped:
+                sentence_pause, clause_pause = kokoro_pauses(priority)
+                payload = shaped
+                options["is_phonemes"] = True
+                options["sentence_pause"] = sentence_pause
+                options["clause_pause"] = clause_pause
+        samples, sample_rate = self._create(payload, options)
         volume = max(0, min(100, self._settings.volume)) / 100.0
-        samples = samples * volume
-        if self._settings.radio_click:
-            samples = np.concatenate((radio_blip(sample_rate), samples))
+        samples = pad_speech(samples * volume, sample_rate, radio_click=self._settings.radio_click)
         return to_wav(samples, sample_rate), len(samples) / sample_rate
 
 
@@ -221,9 +242,12 @@ def _build_renderer(settings: SpeechSettings, *, warm: bool = True) -> KokoroRen
         json.dumps(
             {
                 "engine": "kokoro",
+                "render_version": RENDER_VERSION,
                 "kokoro_voice": settings.kokoro_voice,
                 "kokoro_lang": settings.kokoro_lang,
                 "kokoro_speed": settings.kokoro_speed,
+                "kokoro_prosody": settings.kokoro_prosody,
+                "kokoro_phonemes_version": PHONEMES_VERSION,
                 "rate": settings.rate,
                 "volume": settings.volume,
                 "tone_urgent_speed": settings.tone_urgent_speed,

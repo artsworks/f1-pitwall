@@ -76,6 +76,7 @@ speech:
   kokoro_lang: "en-us"
   kokoro_speed: 1.0
   kokoro_device: "auto"
+  kokoro_prosody: true    # Kokoro phoneme wrapper (F1/driver IPA, numeric boost, P1-P3 stress)
   voices_dir: "voices"
   warm_phrases: 5000      # phrases pre-rendered by 'pitwall voice warm'; lower it to save disk space
   # Driver names pre-rendered into name slots; names not listed stay cache misses.

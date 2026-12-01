@@ -18,6 +18,7 @@ from pitwall.audio.piper_tts import (
     make_piper_tone_synths,
 )
 from pitwall.audio.wav_speaker import (
+    RENDER_VERSION,
     InvalidWav,
     Player,
     RenderSkipped,
@@ -25,7 +26,8 @@ from pitwall.audio.wav_speaker import (
     WavSpeaker,
     default_player,
     default_warm_workers,
-    radio_blip,
+    pad_speech,
+    prepare_speech_text,
     to_wav,
     wav_info,
 )
@@ -100,22 +102,19 @@ def make_omnivoice_synth(
         try:
             response = _post_json(
                 endpoint,
-                {"input": text, "response_format": "wav"},
+                {"input": prepare_speech_text(text), "response_format": "wav"},
                 timeout,
             )
             elapsed = time.monotonic() - start
             try:
-                seconds = wav_info(response)
+                wav_info(response)
                 with wave.open(io.BytesIO(response), "rb") as reader:
                     sample_rate = reader.getframerate()
-                    if settings.radio_click:
-                        frames = reader.getnframes()
-                        audio = np.frombuffer(reader.readframes(frames), dtype="<i2").astype(
-                            np.float32
-                        )
-                        samples = np.concatenate((radio_blip(sample_rate), audio / 32767.0))
-                        response = to_wav(samples, sample_rate)
-                        seconds = wav_info(response)
+                    frames = reader.getnframes()
+                    audio = np.frombuffer(reader.readframes(frames), dtype="<i2").astype(np.float32)
+                samples = pad_speech(audio / 32767.0, sample_rate, radio_click=settings.radio_click)
+                response = to_wav(samples, sample_rate)
+                seconds = wav_info(response)
             except (InvalidWav, wave.Error, EOFError, ZeroDivisionError) as exc:
                 raise OmniVoiceError(f"OmniVoice returned invalid WAV audio: {exc}") from exc
         except OmniVoiceError as exc:
@@ -178,7 +177,11 @@ def fetch_model_id(settings: SpeechSettings) -> str:
 
 
 def omnivoice_cache_key(settings: SpeechSettings, model_id: str) -> str:
-    payload = {"model_id": model_id, "radio_click": settings.radio_click}
+    payload = {
+        "model_id": model_id,
+        "radio_click": settings.radio_click,
+        "render_version": RENDER_VERSION,
+    }
     encoded = json.dumps(payload, sort_keys=True).encode()
     return hashlib.sha256(encoded).hexdigest()
 

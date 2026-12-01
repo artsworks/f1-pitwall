@@ -1497,3 +1497,39 @@ def test_wav_speaker_contract_with_render_timeout() -> None:
         check_speaker_contract(speaker, player)
     finally:
         speaker.close()
+
+
+def test_prepare_speech_text_and_pad_speech() -> None:
+    from pitwall.audio.wav_speaker import (
+        SPEECH_LEAD_PAD_S,
+        SPEECH_TRAIL_PAD_S,
+        pad_speech,
+        prepare_speech_text,
+        radio_blip,
+    )
+
+    assert prepare_speech_text("ERS fault") == "E R S fault."
+    assert prepare_speech_text("VSC ending!") == "V S C ending!"
+    assert prepare_speech_text("DRS enabled, MGU-K and ICE ok") == (
+        "D R S enabled, M G U K and I C E ok."
+    )
+    assert prepare_speech_text("Energy +0.5 MJ, save 0.2 kg") == (
+        "Energy +0.5 megajoules, save 0.2 kilos."
+    )
+    assert prepare_speech_text("  ") == ""
+
+    sr = 24_000
+    tone = np.ones(100, dtype=np.float32)
+    plain = pad_speech(tone, sr, radio_click=False)
+    lead = int(sr * SPEECH_LEAD_PAD_S)
+    trail = int(sr * SPEECH_TRAIL_PAD_S)
+    assert len(plain) == lead + 100 + trail
+    assert np.all(plain[:lead] == 0)
+    assert np.all(plain[lead : lead + 100] == 1.0)
+    assert np.all(plain[-trail:] == 0)
+
+    clicked = pad_speech(tone, sr, radio_click=True)
+    blip = radio_blip(sr)
+    assert len(clicked) == lead + len(blip) + 100 + trail
+    assert np.all(clicked[:lead] == 0)
+    assert np.all(clicked[-trail:] == 0)
