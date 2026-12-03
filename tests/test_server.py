@@ -1627,3 +1627,26 @@ def test_sc_ladder_headline_follows_the_call() -> None:
     assert _sc_ladder(flag, "box")["headline"] == "BOX, MED TO END"
     assert _sc_ladder(two, "box")["headline"] == "BOX, MED"
     assert _sc_ladder(flag, "")["headline"] is None
+
+
+def test_dashboard_v3_ux_markup_styles_and_logic() -> None:
+    client, _ = _app()
+    html = client.get("/").text
+    for token in (
+        'id="ico-vol-max"',
+        'id="dm-clean"',
+        'id="battle-you"',
+        'id="col-left"',
+        '<button id="mindset"',
+    ):
+        assert token in html
+
+    js = client.get("/static/app.js").text
+    assert 'p.volume.label === "low" ? "ico-vol"' in js
+    assert 'p.volume.label === "max" ? "ico-vol-max"' in js
+    assert "function fitLeft()" in js
+
+    css = client.get("/static/style.css").text
+    assert "@media (max-width: 1100px) and (orientation: landscape)" in css
+    assert "@media (max-height: 760px) and (orientation: landscape)" in css
+    assert "c-flash" not in css

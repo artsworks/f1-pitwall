@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>pitwall</title>
-  <link rel="stylesheet" href="/static/style.css?v=40">
+  <link rel="stylesheet" href="/static/style.css?v=41">
 </head>
 <!-- One fixed screen (docs/15 §3). Body classes set by app.js: pit, race-pit, cool, quali, menu, sc,
      redflag, stale, phone, squeeze. Every value updates in place; nothing reflows. -->
@@ -27,6 +27,7 @@
   <symbol id="ico-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></symbol>
   <symbol id="ico-quiet" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7"/></symbol>
   <symbol id="ico-vol" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/></symbol>
+  <symbol id="ico-vol-max" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
   <!-- card icons: docs/mockups/redesign-5-full.html and redesign-4-quali-takeovers.html -->
   <symbol id="ico-fuel" viewBox="0 0 24 24"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></symbol>
   <symbol id="ico-batt" viewBox="0 0 24 24"><path d="M2 8h17v8H2zM19 10.5h3v3h-3M11 9.5 8 12.5h4l-3 3"/></symbol>
@@ -71,7 +72,7 @@
     <span id="verbosity" class="dim"></span>
     <span id="voice" class="voice" hidden></span>
     <span id="drv" class="chip drv" title="driver rating" hidden></span>
-    <span id="mindset" class="pill" title="mindset (UDP Action 2 / M)">--</span>
+    <button id="mindset" class="pill" type="button" title="mindset (UDP Action 2 / M)">--</button>
     <button id="sound" class="sound" type="button" aria-pressed="false" hidden>ENABLE SOUND</button>
   </header>
 
@@ -90,13 +91,16 @@
   </section>
 
   <main class="main">
-    <div class="col left">
+    <div id="col-left" class="col left">
       <div class="pace-grp">
         <div class="cap">PACE</div>
         <div class="card pacecard">
           <div class="row"><svg class="i dim"><use href="#ico-lap"/></svg><span id="pace-last" class="big">--</span><span id="pace-vs" class="tagw"></span><span class="sp"></span><span id="pace-delta" class="big">--</span></div>
-          <div class="secs sub"><span class="tagw">S1</span><span class="tagw">S2</span><span class="tagw">S3</span></div>
-          <div class="secs mid sub"><span id="pace-s1">--</span><span id="pace-s2">--</span><span id="pace-s3">--</span></div>
+          <div class="pace-secs">
+            <div class="pace-sec"><span class="tagw">S1</span><span id="pace-s1">--</span></div>
+            <div class="pace-sec"><span class="tagw">S2</span><span id="pace-s2">--</span></div>
+            <div class="pace-sec"><span class="tagw">S3</span><span id="pace-s3">--</span></div>
+          </div>
         </div>
       </div>
       <div class="track-grp">
@@ -143,6 +147,7 @@
         </div>
         <div id="damage" class="card carcard dmgcard">
           <div class="car-label">Damage</div>
+          <div id="dm-clean" class="dm-clean ok" hidden>✓ CLEAN</div>
           <div class="damage-rows">
             <div class="damage-row"><span>Front wing L</span><div><b id="dm-fwl" class="mid">--</b><span class="unit">%</span></div></div>
             <div class="damage-row"><span>Front wing R</span><div><b id="dm-fwr" class="mid">--</b><span class="unit">%</span></div></div>
@@ -160,10 +165,10 @@
           <span id="t-pace" class="t-pace"></span>
         </div>
         <div class="tgrid">
-          <div id="tyre-fl" class="corner"><div class="lbl"><span>FL</span><span class="brk"></span></div><div class="temp">--</div><div class="word"><span class="st-word"></span><span class="trend"></span></div><div class="meter"><i></i><b></b></div><div class="mlab"><span class="lo"></span><span class="hi"></span></div><div class="det"><span class="wear">WEAR <b>--</b></span><span class="hw"></span></div><div class="tags"></div></div>
-          <div id="tyre-fr" class="corner"><div class="lbl"><span>FR</span><span class="brk"></span></div><div class="temp">--</div><div class="word"><span class="st-word"></span><span class="trend"></span></div><div class="meter"><i></i><b></b></div><div class="mlab"><span class="lo"></span><span class="hi"></span></div><div class="det"><span class="wear">WEAR <b>--</b></span><span class="hw"></span></div><div class="tags"></div></div>
-          <div id="tyre-rl" class="corner"><div class="lbl"><span>RL</span><span class="brk"></span></div><div class="temp">--</div><div class="word"><span class="st-word"></span><span class="trend"></span></div><div class="meter"><i></i><b></b></div><div class="mlab"><span class="lo"></span><span class="hi"></span></div><div class="det"><span class="wear">WEAR <b>--</b></span><span class="hw"></span></div><div class="tags"></div></div>
-          <div id="tyre-rr" class="corner"><div class="lbl"><span>RR</span><span class="brk"></span></div><div class="temp">--</div><div class="word"><span class="st-word"></span><span class="trend"></span></div><div class="meter"><i></i><b></b></div><div class="mlab"><span class="lo"></span><span class="hi"></span></div><div class="det"><span class="wear">WEAR <b>--</b></span><span class="hw"></span></div><div class="tags"></div></div>
+          <div id="tyre-fl" class="corner"><div class="lbl"><span>FL</span><span class="brk"></span></div><div class="tval"><div class="temp">--</div><div class="word"><span class="st-word"></span><span class="trend"></span></div></div><div class="meter"><i></i><b></b></div><div class="mlab"><span class="lo"></span><span class="hi"></span></div><div class="det"><span class="wear">WEAR <b>--</b></span><span class="hw"></span></div><div class="tags"></div></div>
+          <div id="tyre-fr" class="corner"><div class="lbl"><span>FR</span><span class="brk"></span></div><div class="tval"><div class="temp">--</div><div class="word"><span class="st-word"></span><span class="trend"></span></div></div><div class="meter"><i></i><b></b></div><div class="mlab"><span class="lo"></span><span class="hi"></span></div><div class="det"><span class="wear">WEAR <b>--</b></span><span class="hw"></span></div><div class="tags"></div></div>
+          <div id="tyre-rl" class="corner"><div class="lbl"><span>RL</span><span class="brk"></span></div><div class="tval"><div class="temp">--</div><div class="word"><span class="st-word"></span><span class="trend"></span></div></div><div class="meter"><i></i><b></b></div><div class="mlab"><span class="lo"></span><span class="hi"></span></div><div class="det"><span class="wear">WEAR <b>--</b></span><span class="hw"></span></div><div class="tags"></div></div>
+          <div id="tyre-rr" class="corner"><div class="lbl"><span>RR</span><span class="brk"></span></div><div class="tval"><div class="temp">--</div><div class="word"><span class="st-word"></span><span class="trend"></span></div></div><div class="meter"><i></i><b></b></div><div class="mlab"><span class="lo"></span><span class="hi"></span></div><div class="det"><span class="wear">WEAR <b>--</b></span><span class="hw"></span></div><div class="tags"></div></div>
         </div>
         <div id="setup" class="setup card">
           <span class="tagw">BB</span>
@@ -189,6 +194,7 @@
         <div class="cap">RACE</div>
         <div id="train" class="train" hidden></div>
         <div id="card-ahead" class="card bcard" hidden></div>
+        <div id="battle-you" class="battle-you" hidden>— YOU —</div>
         <div id="card-behind" class="card bcard" hidden></div>
       </div>
       <div id="qzone" class="qzone">
@@ -331,7 +337,7 @@
     <ol id="drvmenu-list"></ol>
   </aside>
   <div id="fx" class="fx"></div>
-  <script src="/static/app.js?v=43"></script>
+  <script src="/static/app.js?v=44"></script>
   <script src="/static/review.js?v=25"></script>
 </body>
 </html>

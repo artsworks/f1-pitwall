@@ -203,7 +203,7 @@
   var pressTimer = null;
   // motion state: a class stays on for a fixed window so the 4 Hz re-render
   // never restarts or cancels a running animation (docs/15 §11).
-  var until = {}, shownPage = null, shownPos = null, shownLap = null, tyreSt = {}, seenLog = null, menuCap = null;
+  var until = {}, shownPage = null, shownPos = null, shownLap = null, tyreSt = {}, seenLog = null, menuCap = null, coolCrit = false;
   var HIT_MS = 900, FLIP_MS = 700, SWAP_MS = 420;
   function hold(key, ms) { until[key] = performance.now() + ms; }
   function on(key) { return (until[key] || 0) > performance.now(); }
@@ -354,8 +354,8 @@
       v.innerHTML = "";
       if (p.volume) {
         var volumeChip = span("", "v-chip vol");
-        var volumeIcon = p.volume.label === "low" ? "ico-mute" :
-          p.volume.label === "max" ? "ico-vol" : "ico-quiet";
+        var volumeIcon = p.volume.label === "low" ? "ico-vol" :
+          p.volume.label === "max" ? "ico-vol-max" : "ico-quiet";
         volumeChip.title = "volume " + p.volume.pct + "%";
         volumeChip.innerHTML = '<svg class="ico"><use href="#' + volumeIcon + '"/></svg>' +
           esc(String(p.volume.label).toUpperCase());
@@ -528,8 +528,7 @@
       meter.classList.toggle("over", over);
       c.querySelector(".wear").className = "wear" + (t.wear >= 70 ? " crit" : t.wear >= 50 ? " warn" : "");
       c.querySelector(".wear b").textContent = fmt(t.wear, 0) + "%";
-      c.querySelector(".hw").textContent = st.wear_hot_corner === k ?
-        "HOT WEAR" + (st.wear_hot_rate ? " +" + fmt(st.wear_hot_rate, 1) + "%/lap" : "") : "";
+      c.querySelector(".hw").textContent = "";
       var brk = c.querySelector(".brk");
       if (brk) {
         var bv = p.brakes ? p.brakes[k] : null;
@@ -540,6 +539,9 @@
       tags.innerHTML = "";
       if (t.lockup) tags.appendChild(span("LOCKED", "tag lock"));
       if (over) tags.appendChild(span("⚠ >" + T_HI + "°", "tag crit"));
+      if (st.wear_hot_corner === k) {
+        tags.appendChild(span("HOT WEAR" + (st.wear_hot_rate ? " +" + fmt(st.wear_hot_rate, 1) + "%/lap" : ""), "tag crit"));
+      }
       if (k === worst) {
         if (st.overheat) tags.appendChild(span("OVERHEAT", "tag crit"));
         if (st.blister_max_pct >= 5) tags.appendChild(span("BLISTER " + fmt(st.blister_max_pct, 0) + "%", "tag warn"));
@@ -673,10 +675,18 @@
   }
   function renderDamage(d) {
     if (!d) return;
+    var clean = !(d.front_left_wing > 0 || d.front_right_wing > 0 || d.floor > 0 ||
+      d.drs_fault || d.ers_fault || DMG_MORE.some(function (pair) { return d[pair[0]] > 0; }));
+    var card = el("damage"), cleanEl = el("dm-clean"), rows = card ? card.querySelector(".damage-rows") : null;
+    var more = el("dm-more");
+    if (card) card.classList.toggle("clean", clean);
+    if (cleanEl) cleanEl.hidden = !clean;
+    if (rows) rows.hidden = clean;
+    if (more) more.hidden = clean;
+    if (clean) return;
     dmgNum("dm-fwl", d.front_left_wing);
     dmgNum("dm-fwr", d.front_right_wing);
     dmgNum("dm-floor", d.floor);
-    var more = el("dm-more");
     if (!more) return;
     more.innerHTML = "";
     var parts = [];
@@ -1086,13 +1096,19 @@
         modeNode = node("mode-row", [span(MODE_WORDS[mode])]);
       }
       var g = gapStr(r.gap_s, sd);
-      var kids = [modeNode, carRow(r.pos ? "P" + r.pos : "", r, g, r.overtake && sd === "behind")];
+      var lbl = (sd === "ahead" ? "▲ " : "▼ ") + (r.pos ? "P" + r.pos : "");
+      var kids = [modeNode, carRow(lbl, r, g, r.overtake && sd === "behind")];
       if (r.gap_s !== null && r.gap_s !== undefined && r.gap_s <= 3) kids.push(rail(r.gap_s, sd, false, sd));
       kids.push(paceRow(b, sd, r));
       n.className = "card bcard " + sd + (isBright ? " bright" : " dim") + filled +
         (isBright && MODE_CLS[mode] ? " " + MODE_CLS[mode] : "");
       syncChildren(n, kids.filter(function (k) { return k; }));
     });
+    var you = el("battle-you");
+    if (you) {
+      you.hidden = !(s.ahead && s.behind);
+      you.textContent = pos ? "— YOU · P" + pos + " —" : "— YOU —";
+    }
   }
 
   // Qualifying zone: phase strip, cut-off, pole and teammate sectors, this run.
@@ -1538,9 +1554,13 @@
     if (behind) {
       var s = c.car_behind_s;
       if (s === null) {
+        coolCrit = false;
         setCard(behind, "card clear", ["✓ NO HOT LAP BEHIND"]);
       } else {
-        setCard(behind, "card act " + (s <= 3 ? "stop flash" : "box"), [
+        var critBehind = s <= 3;
+        if (critBehind && !coolCrit) hold("cool-flash", 700);
+        coolCrit = critBehind;
+        setCard(behind, "card act " + (critBehind ? "stop" + mark("cool-flash") : "box"), [
           icon("warn", "i l"), span("HOT LAP " + fmt(s, 1) + " s BEHIND", "big"), span("MOVE OFF LINE", "mid")
         ]);
       }
@@ -1745,10 +1765,20 @@
     if (col.scrollHeight > col.clientHeight + 1) document.body.classList.add("squeeze");
   }
 
+  // Dim alt plans and PACE collapse when the left column overflows (e.g. SC ladder).
+  function fitLeft() {
+    var col = el("col-left");
+    if (!col) return;
+    document.body.classList.remove("squeeze-left", "squeeze-left-pace");
+    if (col.scrollHeight > col.clientHeight + 1) document.body.classList.add("squeeze-left");
+    if (col.scrollHeight > col.clientHeight + 1) document.body.classList.add("squeeze-left-pace");
+  }
+
   function render() {
     var stale = renderFreshness();
     renderRadio(stale);
     renderReplyCard();
+    fitLeft();
     fitRight();
   }
 

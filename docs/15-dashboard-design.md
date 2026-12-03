@@ -86,7 +86,7 @@ Zone rules:
 - SC ladder: under a live SC or VSC, when `strategy.sc_ladder` is set, the PLAN column ends with one more card. It has one row for each compound with life, need and margin in laps, such as `life 14  need 10  +4`. The current set comes last with the tag ON CAR. A compound with no fresh set shows NO SET. A row that does not survive shows its margin in the warning colour. The card has no grade. A headline card above it names the call: `STAY OUT`, `BOX, MED TO END` when the pick survives to the flag, or `BOX, MED` for a two-stop. The headline stays on the phone layout, which hides the ladder card. The dashboard v3 shows it in the wide layout only.
 - CAR, fuel: signed laps at the flag. Green from 0.5 laps, amber from 0 to 0.5, red when short.
 - CAR, battery: the charge, the budget mode icon and word, and the laps to the floor.
-- CAR, damage: front wings and floor as numbers. Other parts and the DRS and ERS faults follow on one line. The line reads "✓ none" when nothing is damaged.
+- CAR, damage: `✓ CLEAN` when all values and faults are zero. Otherwise front wings and floor as numbers, with other parts and the DRS and ERS faults on one line.
 - CAR, tyres: the compound, the age and the pace left. Four corner cards follow. Each shows the brake temperature, the inner temperature, a trend arrow, the status word, a window meter with the band labels, the wear and the hot-wear rate. A hot, cold or locked corner has a thick border.
 - Safety card: SC or VSC with the lap and the pit loss, in yellow. Red flag in red. Blue flag and rain crossover in blue. The card shows only when a condition holds.
 - Box card: BOX or IN PIT LANE, the fitted compound, the pit loss and the exit state. A wrong tyre shows "FITTED x NOT y".
@@ -95,7 +95,7 @@ Zone rules:
 - RACE: a train row appears when a second car is within 1 s of the car in front of it. Then the AHEAD and BEHIND cards follow. The active rival's card is bright, with a thick border. It shows the mode line, a gap rail, the closing rate, the last lap delta and a pass or hold ring. The other card is dim. A pass, hold or loss fills the bright card with the result for as long as the backend holds it, about 20 s.
 - Qualifying: the RACE group becomes the qualifying zone. It shows the phase strip, a projected lap card with GO, WAIT, STAY IN or ABORT, the cut-off card and a bench table with pole and teammate rows.
 - Cool-down takeover: replaces the left and centre columns. It shows the car behind card, the next lap cards for distance, fuel, battery and tyres, and the last run card.
-- Pit board: takes the whole main row in the garage. In a race pit stop it takes the left and centre columns, and the right column stays.
+- Pit board: takes the whole main row in the garage, placing tyres and setup changes side-by-side in the first two columns. In a race pit stop it takes the left and centre columns, and the right column stays.
 - Footer: diagnostics only, in small type.
 
 Dropped in v3: surface temperature, kg per lap in the fuel card, the game marker on fuel, MJ per lap, sky words in the weather card, the second last-lap row, base pace, rain chance beside the crossover lap, and the GAP TO POLE tile. The pole gap now shows in the last run card. The pit board also drops kg per lap. It keeps its weather words.
@@ -103,8 +103,9 @@ Dropped in v3: surface temperature, kg per lap in the fuel card, the game marker
 Rules the mockups do not show:
 
 - A thick border marks only the active plan, the active rival card and a tyre corner that is hot, cold or locked. No other card has a thick border.
-- When the right column overflows, the dim battle card shrinks to its car line.
-- Phone: one column in this order: banner, action cards, RACE, CAR and PLAN. PACE and TRACK are hidden.
+- When the right column overflows, the dim battle card shrinks to its car line. When the left column overflows (for example, under a live SC/VSC ladder), dim alternative plans hide first, then PACE.
+- Cool-down `HOT LAP BEHIND` flashes once on arrival rather than looping.
+- Phone: one column in this order: banner, `ARM PHONE RADIO`, action cards, RACE, CAR and PLAN. PACE and TRACK are hidden.
 
 ### `/v2` fallback
 
