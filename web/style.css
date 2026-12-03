@@ -129,7 +129,15 @@ body.stale .main { filter: grayscale(1); opacity: .4; }
 
 /* mindset pill: full word, far right. AGGRESSIVE is filled orange */
 .pill { border: .15rem solid var(--fg); color: var(--fg); font-weight: bold; }
+button.pill { background: transparent; font-family: inherit; cursor: pointer; }
+button.pill:hover, button.pill:focus-visible { border-color: var(--info); outline: none; }
 .pill.aggr { border-color: var(--aggr); background: var(--aggr); color: #000; }
+body.dash:not(.phone) .status #limits:not(.warn):not(.crit) { display: none; }
+@media (max-width: 1100px) and (orientation: landscape) {
+  body.dash:not(.phone) { grid-template-rows: auto var(--banner-height) minmax(0, 1fr) 2rem; }
+  body.dash.review:not(.phone) { grid-template-rows: auto var(--banner-height) minmax(0, 1fr) auto 2rem; }
+  body.dash:not(.phone) .status { flex-wrap: wrap; padding: .25rem .9rem; row-gap: .25rem; }
+}
 .voice { border-color: var(--info); background: var(--info); color: #000; }
 .voice.heard { border-color: var(--ok); background: var(--ok); }
 .voice.missed, .voice.warn { border-color: var(--warn); background: var(--warn); color: #000; }
@@ -138,18 +146,18 @@ body.stale .main { filter: grayscale(1); opacity: .4; }
    Current call + evidence + ONE dim PREVIOUS line. No radio log on this screen. */
 .banner { display: flex; align-items: stretch; gap: 1.2rem; padding: 0 1.2rem 0 0;
   overflow: hidden; position: relative; }
-.banner .bar { width: .35rem; flex: none; background: var(--info); }
-.banner.p1 .bar { background: var(--crit); }
+.banner .bar { width: .65rem; flex: none; background: var(--info); }
+.banner.p1 .bar { width: .85rem; background: var(--crit); }
 .banner.p2 .bar { background: var(--warn); }
-.banner.p1 { background: color-mix(in srgb, var(--crit) 15%, var(--bg)); }
+.banner.p1 { background: color-mix(in srgb, var(--crit) 20%, var(--bg)); border-bottom: 2px solid color-mix(in srgb, var(--crit) 55%, transparent); }
 .banner.idle .bar { background: var(--line); }
 .banner.idle .text { color: var(--dim); font-weight: normal; }
 .banner.stalewarn, .banner.mismatch { background: color-mix(in srgb, var(--crit) 14%, var(--bg)); }
 .banner.stalewarn .bar, .banner.mismatch .bar { background: var(--crit); }
 .banner.stalewarn .text, .banner.mismatch .text { color: var(--crit); }
-.banner .life { position: absolute; left: .35rem; right: 0; bottom: 0; height: 3px;
+.banner .life { position: absolute; left: .65rem; right: 0; bottom: 0; height: 3px;
   background: var(--info); transform-origin: left center; transform: scaleX(0); opacity: .75; }
-.banner.p1 .life { background: var(--crit); }
+.banner.p1 .life { left: .85rem; background: var(--crit); }
 .banner.p2 .life { background: var(--warn); }
 .banner .life.run { animation: life-run var(--life, 20s) linear var(--life-at, 0s) 1 forwards; }
 @keyframes life-run { from { transform: scaleX(1); } to { transform: scaleX(0); } }
@@ -218,13 +226,17 @@ body.stale .main { filter: grayscale(1); opacity: .4; }
 .act .ok, .act .warn, .act .crit { color: #000; }
 .act .dim, .act .tagw { color: rgba(0, 0, 0, .65); }
 .act.box { background: var(--warn); }
-.act.reply { background: var(--info); }
+.act.reply { background: color-mix(in srgb, var(--info) 14%, var(--panel)); border: 2px solid var(--info); border-left-width: .45rem; color: var(--fg); }
 .act.stop { background: var(--crit); }
 .act.sc { background: #ffe600; }
 .act.cold { background: var(--cold); }
 .act.go { background: var(--ok); }
 .act.wait { background: var(--warn); }
-.act.proj { background: var(--info); }
+.act.proj { background: color-mix(in srgb, var(--info) 14%, var(--panel)); border: 2px solid var(--info); border-left-width: .45rem; color: var(--fg); }
+.act.reply .dim, .act.reply .tagw, .act.proj .dim, .act.proj .tagw { color: var(--soft); }
+.act.reply .ok, .act.proj .ok { color: var(--ok); }
+.act.reply .warn, .act.proj .warn { color: var(--warn); }
+.act.reply .crit, .act.proj .crit { color: var(--crit); }
 .info { padding: .45rem .9rem; color: var(--dim); }
 .cmp { display: inline-block; min-width: 1.5em; text-align: center; border-radius: 50%;
   border: .16em solid; font-weight: bold; font-size: .9em; line-height: 1.3; color: var(--fg); }
@@ -232,6 +244,11 @@ body.stale .main { filter: grayscale(1); opacity: .4; }
 .cmp.I { color: #37e07a; } .cmp.W { color: #5cc8ff; }
 .act .cmp { color: #000; }
 .secs { display: flex; justify-content: space-between; }
+.pace-secs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; margin-top: .45rem; }
+.pace-sec { display: flex; align-items: baseline; justify-content: space-between; gap: .3rem;
+  padding: .25rem .5rem; background: rgba(255, 255, 255, .025); border: 1px solid var(--line);
+  border-radius: .25rem; min-width: 0; }
+.pace-sec > span:last-child { font-size: 1.4rem; font-weight: bold; white-space: nowrap; }
 .rail { position: relative; height: .35rem; background: var(--line); border-radius: .2rem; flex: 1; min-width: 5rem; }
 .rail .rz { position: absolute; left: 0; top: 0; bottom: 0; width: 33.33%; border-radius: .2rem 0 0 .2rem;
   background: rgba(55, 224, 122, .3); font-size: 0; }
@@ -301,6 +318,8 @@ svg.wxi { display: block; margin: 0 auto; }
 .pace .crit { color: var(--crit); }
 
 /* PLAN cards: active plan has a thick border, other plans are dim one-liners */
+body.squeeze-left .plans .plan.dim1 { display: none; }
+body.squeeze-left-pace .pace-grp { display: none; }
 .plans { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
 .plan { display: flex; flex-direction: column; gap: .4rem; }
 .plan.active { border: .2rem solid var(--fg); }
@@ -310,21 +329,23 @@ svg.wxi { display: block; margin: 0 auto; }
 .plan .arr { color: var(--faint); }
 .plan .onp { font-weight: bold; color: var(--ok); }
 .plan .onp.off { color: var(--warn); }
+.plan .row.alt { margin-top: .15rem; padding: .3rem .55rem; background: rgba(255, 255, 255, .025);
+  border: 1px solid var(--line); border-radius: .25rem; flex-wrap: wrap; gap: .35rem .6rem; }
 
 /* ------------------------------------------------------------ CAR ---
    Three labelled cards (fuel, battery, damage), then the tyre plan view. */
 .carhead { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr) minmax(0, 1.25fr); gap: .55rem; }
 .carcard { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between;
-  min-height: 9.3rem; padding: .8rem .9rem; gap: .3rem; }
-.car-label { font: 600 .92rem/1.2 var(--sans); letter-spacing: .01em; color: var(--soft); }
+  min-height: 7.2rem; padding: .65rem .85rem; gap: .25rem; }
+.car-label { font: bold .83rem/1.2 var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--soft); }
 .carcard .hero, .carcard .big { font-size: 2.9rem; letter-spacing: -.05em; }
 .car-value { line-height: 1; white-space: nowrap; }
 .car-value .unit { font-size: 1.4rem; margin-left: .1rem; }
-.car-desc { font: .9rem/1.25 var(--sans); color: var(--dim); }
+.car-desc { font: .9rem/1.25 var(--font); color: var(--dim); }
 .car-state { width: 100%; }
 .car-state .car-desc { font-size: .8rem; margin-top: .2rem; }
-.battcard .mode { font: 600 .85rem/1.3 var(--sans); color: var(--ok); }
-.battcard .charge { width: 100%; height: 3px; color: var(--ok); border-radius: 0; }
+.battcard .mode { font: bold .85rem/1.3 var(--font); color: var(--ok); }
+.battcard .charge { width: 100%; height: .45rem; color: var(--ok); border-radius: .2rem; }
 .battcard.over .charge { color: var(--warn); }
 .battcard.under .charge { color: var(--cold); }
 .battcard:not(.on_budget):not(.over):not(.under):not(.attack_ok) .mode { color: var(--dim); }
@@ -332,12 +353,13 @@ svg.wxi { display: block; margin: 0 auto; }
 .battcard.under .big, .battcard.under .mode { color: var(--cold); }
 .battcard.attack_ok .big, .battcard.attack_ok .mode { color: var(--ok); }
 .dmgcard { justify-content: flex-start; gap: .4rem; }
+.dm-clean { font-size: 1.5rem; font-weight: bold; margin: auto 0; letter-spacing: .06em; }
 .damage-rows { display: flex; flex-direction: column; width: 100%; gap: .4rem; }
 .damage-row { display: flex; align-items: baseline; justify-content: space-between; gap: .4rem; white-space: nowrap; }
-.damage-row > span { font: .86rem/1.2 var(--sans); color: var(--soft); }
+.damage-row > span { font: .86rem/1.2 var(--font); color: var(--soft); }
 .damage-row .mid { font-size: 1.12rem; line-height: 1.1; letter-spacing: -.025em; }
 .damage-row .unit { font-size: .8rem; color: var(--dim); }
-.damage-note { font: .72rem/1.3 var(--sans); color: var(--dim); }
+.damage-note { font: .72rem/1.3 var(--font); color: var(--dim); }
 .dmgcard .n { font-weight: bold; }
 .dmgcard .n.warn { color: var(--warn); } .dmgcard .n.crit { color: var(--crit); }
 .dmgcard #dm-more { white-space: normal; }
@@ -347,7 +369,7 @@ svg.wxi { display: block; margin: 0 auto; }
   body.dash:not(.phone) { --banner-height: 10rem; }
   body.dash:not(.phone) .banner .body { padding: .4rem 0; gap: .2rem; }
   body.dash:not(.phone) .banner .text { font-size: 2.4rem; }
-  body.dash:not(.phone) .carcard { min-height: 7.8rem; padding: .55rem .7rem; }
+  body.dash:not(.phone) .carcard { min-height: 6.2rem; padding: .5rem .7rem; }
   body.dash:not(.phone) .damage-rows { gap: .15rem; }
   body.dash:not(.phone) .drvmenu { font-size: 2rem; }
 }
@@ -366,6 +388,7 @@ svg.wxi { display: block; margin: 0 auto; }
 .corner .lbl .brk.warn { color: var(--warn); font-weight: bold; }
 .corner .lbl .brk.crit { color: var(--crit); font-weight: bold; }
 .corner .lbl .brk.cold { color: var(--cold); }
+.corner .tval { display: flex; align-items: baseline; gap: .55rem; min-width: 0; }
 .corner .temp { font-size: 3rem; font-weight: bold; line-height: 1.05; }
 .corner .word { font-weight: bold; font-size: 1.3rem; letter-spacing: .06em; line-height: 1; display: flex; align-items: center; gap: .3rem; }
 .corner .word .trend { font-size: 1.4rem; }
@@ -438,6 +461,7 @@ svg.wxi { display: block; margin: 0 auto; }
 .bcard.bright.filled-ok .mode-row { background: var(--ok); }
 .bcard.bright.filled-crit .mode-row { background: var(--crit); }
 .bcard.dim { opacity: .55; }
+.battle-you { font-size: .85rem; font-weight: bold; letter-spacing: .14em; text-align: center; color: var(--dim); padding: .05rem 0; }
 .bcard .mode-row { display: flex; align-items: center; gap: .5rem; font-size: 1.3rem; font-weight: bold; letter-spacing: .06em; }
 .bcard .mode-row .sub { padding-left: 0; font-size: 1rem; font-weight: normal; color: var(--soft); }
 .bcard.bright.filled-ok .mode-row .sub, .bcard.bright.filled-crit .mode-row .sub { color: rgba(0, 0, 0, .7); }
@@ -509,9 +533,9 @@ body.cool .left, body.cool .center { display: none; }
 .t4 { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem .6rem; font-size: 1.5rem; font-weight: bold; }
 .t4 span:nth-child(odd) { text-align: right; }
 .t4 .ok { color: var(--ok); } .t4 .hot { color: var(--crit); } .t4 .cold { color: var(--cold); }
-.flash { animation: c-flash .8s steps(2) infinite; }
+.flash { animation: c-arrive 700ms var(--ease-out) 1; }
 .card.clear { color: var(--ok); font-weight: bold; }
-@keyframes c-flash { 50% { opacity: .55; } }
+@keyframes c-arrive { 0%, 40% { filter: brightness(1.5); } 100% { filter: none; } }
 .coolzone #c-behind { font-size: 1.6rem; font-weight: bold; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
 .coolzone #c-behind .big { font-size: 2.4rem; }
 .coolzone #c-behind .mid { margin-left: auto; font-size: 2rem; }
@@ -533,6 +557,12 @@ body.cool .left, body.cool .center { display: none; }
    left and centre columns and the right column stays (body.race-pit). */
 .pitboard { display: none; gap: .6rem; min-height: 0; overflow: auto; align-content: start; }
 body.pit .pitboard { display: grid; grid-column: 1 / -1; grid-row: 1; grid-template-columns: 1.2fr .9fr 1.4fr 1.4fr; gap: .9rem; align-items: start; }
+body.pit:not(.race-pit) .pitboard { grid-template-columns: 1.2fr 1.4fr .9fr 1.4fr; }
+body.pit:not(.race-pit) .pb-head { order: 0; }
+body.pit:not(.race-pit) .pb-c1 { order: 1; }
+body.pit:not(.race-pit) .pb-c4 { order: 2; }
+body.pit:not(.race-pit) .pb-c2 { order: 3; }
+body.pit:not(.race-pit) .pb-c3 { order: 4; }
 body.pit .left, body.pit .center, body.pit .right { display: none; }
 body.pit.race-pit .pitboard { grid-column: 1 / 3; grid-template-columns: 1.25fr 1fr 1fr; }
 body.pit.race-pit .right { display: flex; }
@@ -660,6 +690,21 @@ body.menu .scrim, body.menu .drvmenu { display: block; }
 @keyframes fx-once { 0% { opacity: 1; } 100% { opacity: 0; } }
 .fx.listen { --fx: var(--info); opacity: .9; transition: opacity var(--t-fast) var(--ease-out); }
 
+@media (max-height: 760px) and (orientation: landscape) {
+  body.dash:not(.phone) { height: auto; min-height: 100vh; overflow-y: auto; overflow-x: hidden;
+    grid-template-rows: auto var(--banner-height) auto 2rem; }
+  body.dash.review:not(.phone) { grid-template-rows: auto var(--banner-height) auto auto 2rem; }
+  body.dash:not(.phone) .status { position: sticky; top: 0; z-index: 5; }
+  body.dash:not(.phone) .banner { position: sticky; top: var(--status-h, 3rem); z-index: 4; }
+  body.dash:not(.phone) .main, body.dash:not(.phone) .left,
+  body.dash:not(.phone) .center, body.dash:not(.phone) .right { overflow: visible; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  body.dash:not(.phone) { --banner-height: auto; }
+  body.dash:not(.phone) .banner .text { font-size: 1.8rem; -webkit-line-clamp: 1; }
+  body.dash:not(.phone) .banner .previous { display: none; }
+}
+
 /* ------------------------------------------- compact iPhone page (18) ---
    body.phone: one column. Banner, action cards (safety, box, reply, info), RACE, CAR,
    PLAN. PACE and TRACK are hidden. Left, centre and right columns become display:contents. */
@@ -672,16 +717,17 @@ body.phone .status #lap { min-width: 0; white-space: nowrap; flex-shrink: 0; }
 body.phone .status #lap-left { display: none; }
 body.phone .status #limits { font-size: 1rem; padding: 0 .3rem; }
 body.phone .status #drv { display: none; }
-body.phone .status .sess, body.phone .status #age, body.phone .footer,
+body.phone .status .sess, body.phone .status #age, body.phone .status #sound, body.phone .footer,
 body.phone .banner .evidence, body.phone .banner .previous, body.phone .banner .meta,
-body.phone .setup .tagw, body.phone .track-grp, body.phone .pace-grp,
+body.phone .track-grp, body.phone .pace-grp,
 body.phone .corner .det .hw, body.phone .corner .tags, body.phone .corner .mlab,
 body.phone .carcard .tagw { display: none; }
-body.phone .banner { position: sticky; top: var(--status-h, 3.2rem); z-index: 2; min-height: 4.2rem; flex: none; }
+body.phone .status { order: 0; }
+body.phone .banner { order: 1; position: sticky; top: var(--status-h, 3.2rem); z-index: 2; min-height: 4.2rem; flex: none; }
 body.phone .banner .body { display: flex; justify-content: center; padding: .5rem 0; gap: 0; }
-body.phone .banner .text { font-size: 1.7rem; -webkit-line-clamp: 1; display: block; white-space: nowrap;
-  text-overflow: ellipsis; }
-body.phone .main { display: flex; flex-direction: column; gap: .55rem; padding: .5rem .6rem; overflow: visible; }
+body.phone .banner .text { font-size: 1.55rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; white-space: normal; }
+body.phone .main { order: 3; display: flex; flex-direction: column; gap: .55rem; padding: .5rem .6rem; overflow: visible; }
 body.phone .col, body.phone .act-grp { display: contents; }
 body.phone.pit .pitboard { grid-template-columns: minmax(0, 1fr); }
 body.phone.cool .left, body.phone.cool .center, body.phone.pit .left, body.phone.pit .center,
@@ -705,10 +751,11 @@ body.phone .corner .temp { font-size: 2.2rem; }
 body.phone .t-head { font-size: 1.1rem; }
 body.phone .tgrid { min-height: 13rem; }
 body.phone .setup { font-size: 1rem; }
-body.phone .arm { display: block; margin: .3rem .9rem .5rem; padding: .6rem; font: inherit; font-size: 1.4rem;
+body.phone .setup .tagw { font-size: .8rem; }
+body.phone .arm { order: 2; display: block; margin: .3rem .9rem .5rem; padding: .6rem; font: inherit; font-size: 1.4rem;
   font-weight: bold; border: 2px solid var(--ok); border-radius: .4rem; color: var(--ok); background: var(--panel); }
-body.phone .arm[aria-pressed="true"] { background: var(--ok); color: #000; }
-body.phone .transport { font-size: 1rem; padding: 0 4px; min-width: 0; overflow: hidden; }
+body.phone .arm[aria-pressed="true"] { background: var(--ok); color: #000; padding: .3rem .6rem; font-size: 1rem; }
+body.phone .transport { order: 4; font-size: 1rem; padding: 0 4px; min-width: 0; overflow: hidden; }
 body.phone .transport .row { gap: 4px; flex-wrap: wrap; }
 body.phone .transport input[type=range] { min-width: 0; flex-basis: 100%; }
 body.phone .transport button { padding: 0 4px; }
