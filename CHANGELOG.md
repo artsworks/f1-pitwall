@@ -13,6 +13,15 @@ The release workflow writes entries after 0.1.0 from the Conventional Commit PR 
 
 <!-- version list -->
 
+## v0.65.0 (2026-12-03)
+
+### Features
+
+- **ui**: Polish dashboard v3 UX, responsive fallbacks, and boxed rows
+  ([#207](https://github.com/artsworks/f1-pitwall/pull/207),
+  [`04e59b9`](https://github.com/artsworks/f1-pitwall/commit/04e59b95cf8574841f6fe5c0bccb0ccba96bfab8))
+
+
 ## v0.64.0 (2026-12-01)
 
 ### Bug Fixes
