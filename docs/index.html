@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>f1-pitwall · a race engineer for F1 26</title>
+<script src="assets/analytics.js" data-manual-pageview="true"></script>
 <meta name="description" content="A race engineer for F1 26. It reads telemetry, decides what's worth saying, and says it over your headset.">
 <link rel="canonical" href="https://pitwall.arthurku.com/">
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -142,6 +143,7 @@ article:has(.landing){max-width:none}
 .next a span{color:var(--muted)}
 .next a em{display:inline-block;font-style:normal;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 8px;margin-bottom:6px}
 .foot{font-size:13px;color:var(--muted);margin-top:30px}
+.consent-link{background:none;border:0;padding:0;font:inherit;color:var(--link);text-decoration:underline;cursor:pointer}
 .shot .frame{position:relative;display:block}
 .videos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
 .videos .lede{margin:0 0 10px}
@@ -256,7 +258,7 @@ document.head.insertAdjacentHTML("beforeend", `<script type="application/ld+json
   "@context": "https://schema.org", "@type": "VideoObject", name: d.title, description: d.description,
   thumbnailUrl: `https://i.ytimg.com/vi/${d.id}/maxresdefault.jpg`, embedUrl: d.embed, contentUrl: d.url
 })))}<\/script>`);
-document.querySelector("#content .cta").insertAdjacentHTML("beforeend", `<a class="btn" href="${DEMOS[0].url}">Watch the demo ↗</a>`);
+document.querySelector("#content .cta").insertAdjacentHTML("beforeend", `<a class="btn" href="${DEMOS[0].url}" data-demo-id="${DEMOS[0].id}">Watch the demo ↗</a>`);
 const GROUPS = [
   ["Start here", [
     ["status", "Status", "What works today, what comes next and the known gaps."],
@@ -310,6 +312,19 @@ const DOCS = GROUPS.flatMap(g => g[1]);
 const byId = Object.fromEntries(DOCS.map(d => [d[0], d]));
 const $ = s => document.querySelector(s);
 const cache = {};
+const track = (name, params) => window.pitwallAnalytics?.track(name, params);
+let lastTrackedPath = null;
+function trackVirtualPage(id, docSection) {
+  const page_path = !id ? "/" : id === "developer" ? "/developer" : "/docs/" + id;
+  if (page_path === lastTrackedPath) return;
+  lastTrackedPath = page_path;
+  window.pitwallAnalytics?.pageView({
+    page_path,
+    page_title: document.title,
+    doc_section: docSection,
+    doc_id: id || "overview"
+  });
+}
 
 const grp = name => GROUPS.find(g => g[0] === name)[1];
 const NAV = [
@@ -348,6 +363,7 @@ function markActive() {
 
 function overview() {
   document.title = "f1-pitwall · a race engineer for F1 26";
+  trackVirtualPage("", "landing");
   const calls = [
     ["Safety and flags", "Calls a puncture, a red flag and yellows ahead. After a spin, it checks for traffic behind before you rejoin.",
       ["Puncture, front left. Box, box. Steady", "Red flag. Red flag. Slow, back to pits", "Yellow, sector 2. Lift, hold position.", "Hold. Car in 2.5 seconds."]],
@@ -409,7 +425,7 @@ function overview() {
   ];
   const tall = f => f.startsWith("phone-");
   const mobile = matchMedia("(max-width: 860px), (pointer: coarse)").matches;
-  const video = d => mobile ? `<div class="video"><button type="button" class="facade" data-id="${d.id}" aria-label="Play: ${d.title}"><img src="https://i.ytimg.com/vi/${d.id}/hqdefault.jpg" alt="" loading="lazy" width="480" height="360"><span class="play" aria-hidden="true"></span></button></div>` : `<div class="video"><iframe src="${d.embed}" title="${d.title}" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+  const video = d => mobile ? `<div class="video"><button type="button" class="facade" data-id="${d.id}" aria-label="Play: ${d.title}"><img src="https://i.ytimg.com/vi/${d.id}/hqdefault.jpg" alt="" loading="lazy" width="480" height="360"><span class="play" aria-hidden="true"></span></button></div>` : `<div class="video"><iframe src="${d.embed}?enablejsapi=1" title="${d.title}" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
   $("#content").innerHTML = `<div class="landing">
     ${HERO}
 
@@ -460,10 +476,12 @@ function overview() {
     <ul class="works">${works.map(w => `<li>${w}</li>`).join("")}</ul>
     <a class="devcard" href="#/developer"><span><b>Developer guide</b>Strategy design, glossary, decision records, build status and the roadmap.</span><i aria-hidden="true">→</i></a>
     </section>
+    <p class="foot">Licensed GPLv3. Source on <a href="https://github.com/artsworks/f1-pitwall">GitHub</a> · <button type="button" class="consent-link" data-consent-open>Analytics preferences</button></p>
   </div>`;
   document.querySelectorAll(".facade").forEach(facade => facade.addEventListener("click", () => {
     const d = DEMOS.find(v => v.id === facade.dataset.id);
-    facade.outerHTML = `<iframe src="${d.embed}?autoplay=1" title="${d.title}" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    track("demo_video_play", { video_id: d.id, video_title: d.title, play_source: "facade" });
+    facade.outerHTML = `<iframe src="${d.embed}?autoplay=1&enablejsapi=1" title="${d.title}" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
   }));
   reveal();
   heroRadio($(".shot .say"), ["Safety car, safety car. Delta positive, stay above it", "Plan C, box box. Hards, cheap stop"]);
@@ -496,6 +514,7 @@ function heroRadio(el, lines) {
 
 function devGuide() {
   document.title = "Developer guide · f1-pitwall";
+  trackVirtualPage("developer", "developer_hub");
   const next = [
     ["21-voice-command", "Partly built", "Voice command", "Tap a wheel button, say \"gap ahead?\" and f1-pitwall answers. It recognises a fixed list of about 40 phrases, offline, without an LLM."],
     ["19-guest-tower", "Design only", "Guest timing tower", "A /tower screen for guests watching from the garage. It shows the full field, sectors, pace and a plain-words summary of our race."],
@@ -511,7 +530,7 @@ function devGuide() {
     `<h2>Designs not built yet</h2>
     <p>Ideas from the roadmap's "Later, if wanted" list. Each one has a design doc.</p>
     <div class="next">${next.map(([id, tag, t, d]) => `<a href="#/${id}"><em>${tag}</em><b>${t}</b><span>${d}</span></a>`).join("")}</div>
-    <p class="foot">Licensed GPLv3. Source on <a href="https://github.com/artsworks/f1-pitwall">GitHub</a>.</p>
+    <p class="foot">Licensed GPLv3. Source on <a href="https://github.com/artsworks/f1-pitwall">GitHub</a> · <button type="button" class="consent-link" data-consent-open>Analytics preferences</button></p>
   </div>`;
 }
 
@@ -582,6 +601,7 @@ async function showDoc(id, frag) {
   el.insertAdjacentHTML("beforeend", `<div class="pager">${prev ? `<a href="#/${prev[0]}"><small>Previous</small>${prev[1]}</a>` : "<span></span>"}${next ? `<a class="next" href="#/${next[0]}"><small>Next</small>${next[1]}</a>` : "<span></span>"}</div>`);
   const target = frag && document.getElementById(frag);
   target ? target.scrollIntoView() : window.scrollTo(0, 0);
+  trackVirtualPage(id, "doc");
 }
 
 function route() {
@@ -597,7 +617,46 @@ function route() {
   showDoc(id, frag);
 }
 
-$("#filter").addEventListener("input", e => renderNav(e.target.value));
+let searchTimer;
+let lastSearchTerm = "";
+$("#filter").addEventListener("input", e => {
+  renderNav(e.target.value);
+  clearTimeout(searchTimer);
+  const search_term = e.target.value.trim().toLowerCase();
+  if (search_term.length < 2) return;
+  searchTimer = setTimeout(() => {
+    if (search_term !== lastSearchTerm) {
+      lastSearchTerm = search_term;
+      track("doc_search", { search_term });
+    }
+  }, 800);
+});
+document.addEventListener("click", e => {
+  const demoLink = e.target.closest?.("a[data-demo-id]");
+  if (demoLink) {
+    const d = DEMOS.find(v => v.id === demoLink.dataset.demoId) || DEMOS[0];
+    track("demo_video_play", { video_id: d.id, video_title: d.title, play_source: "hero_cta" });
+    return;
+  }
+  const ghLink = e.target.closest?.('a[href^="https://github.com/artsworks/f1-pitwall"]');
+  if (ghLink) {
+    const link_location = ghLink.closest("header") ? "header"
+      : ghLink.closest(".hero .cta") ? "hero_cta"
+      : ghLink.closest(".path") ? "doc_header"
+      : ghLink.closest(".hub .foot") ? "dev_footer"
+      : ghLink.closest(".landing .foot") ? "landing_footer"
+      : "doc_body";
+    track("github_click", { link_location, doc_id: current() || "overview" });
+    return;
+  }
+  const mockupLink = e.target.closest?.('a[href*="mockups/"]');
+  if (mockupLink) {
+    const href = (mockupLink.getAttribute("href") || "").split("#")[0].split("?")[0];
+    const mockup_name = href.split("/").pop().replace(/\.html$/i, "");
+    const link_location = mockupLink.classList.contains("shot") ? "hero_shot" : "hero_cta";
+    track("mockup_open", { mockup_name, link_location });
+  }
+});
 $("#menu").addEventListener("click", () => {
   const open = document.body.classList.toggle("nav-open");
   $("#menu").setAttribute("aria-expanded", String(open));
