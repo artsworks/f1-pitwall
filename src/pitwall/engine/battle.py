@@ -58,13 +58,48 @@ class BattleRunner:
         attack = self.ctx.mode().get("attack_window_s", 1.0)
         drv = self._driver_scale()
         own = snap.predicted_lap_ms or int(snap.base_pace_ms)
+        ahead_idx = snap.rival_ahead_idx
+        behind_idx = -1 if snap.rival_behind_in_pit_lane else snap.rival_behind_idx
+        player_idx = self.ctx.state._player_idx
+        player_stops_owed = (
+            self.ctx.state._stops_owed(player_idx, snap.cars[player_idx])
+            if 0 <= player_idx < len(snap.cars)
+            else 0
+        )
+        road_ahead_stops_owed = (
+            self.ctx.state._stops_owed(ahead_idx, snap.cars[ahead_idx])
+            if 0 <= ahead_idx < len(snap.cars)
+            else 0
+        )
+        if 0 <= behind_idx < len(snap.cars):
+            if snap.rival_behind_compound == 0 and snap.cars[behind_idx].num_pit_stops == 0:
+                road_behind_stops_owed = player_stops_owed
+            else:
+                road_behind_stops_owed = self.ctx.state._stops_owed(
+                    behind_idx, snap.cars[behind_idx]
+                )
+        else:
+            road_behind_stops_owed = 0
+        road_ahead_penalty_s = (
+            int(snap.cars[ahead_idx].penalties) if 0 <= ahead_idx < len(snap.cars) else 0
+        )
+        road_behind_penalty_s = (
+            int(snap.cars[behind_idx].penalties) if 0 <= behind_idx < len(snap.cars) else 0
+        )
+        true_rel = self.ctx.state._true_rel
+        road_ahead_adjusted_gap_s = (
+            true_rel.get(ahead_idx, -math.inf) if ahead_idx >= 0 else -math.inf
+        )
+        road_behind_adjusted_gap_s = (
+            true_rel.get(behind_idx, math.inf) if behind_idx >= 0 else math.inf
+        )
         inp = BattleInputs(
             now=snap.now,
             lap_num=snap.lap_num,
             position=snap.position,
             laps_remaining=snap.laps_remaining,
-            ahead_idx=snap.rival_ahead_idx,
-            behind_idx=-1 if snap.rival_behind_in_pit_lane else snap.rival_behind_idx,
+            ahead_idx=ahead_idx,
+            behind_idx=behind_idx,
             gap_ahead_s=snap.gap_ahead_s,
             gap_behind_s=math.inf if snap.rival_behind_in_pit_lane else snap.gap_behind_s,
             trend_ahead_s=snap.gap_trend_ahead_s,
@@ -87,6 +122,16 @@ class BattleRunner:
             closing_sd_s=snap.gap_closing_sd_ahead_s,
             pass_prob_min=drv.pass_prob_min,
             driver=drv,
+            overtake_available=bool(snap.overtake_available),
+            true_rival_ahead_idx=snap.true_rival_ahead_idx,
+            true_rival_behind_idx=snap.true_rival_behind_idx,
+            player_stops_owed=player_stops_owed,
+            road_ahead_stops_owed=road_ahead_stops_owed,
+            road_behind_stops_owed=road_behind_stops_owed,
+            road_ahead_penalty_s=road_ahead_penalty_s,
+            road_behind_penalty_s=road_behind_penalty_s,
+            road_ahead_adjusted_gap_s=road_ahead_adjusted_gap_s,
+            road_behind_adjusted_gap_s=road_behind_adjusted_gap_s,
         )
         tracker = self.battle_tracker
         th = self.ctx.store.current().thresholds
@@ -120,6 +165,8 @@ class BattleRunner:
             battle_swaps=tracker.swap_count(inp.now, th),
             battle_pace_ahead=_rival_pace(snap, snap.rival_ahead_idx, -b.closing_ahead_s),
             battle_pace_behind=_rival_pace(snap, snap.rival_behind_idx, b.closing_behind_s),
+            rival_ahead_off_strategy=b.rival_ahead_off_strategy,
+            rival_behind_off_strategy=b.rival_behind_off_strategy,
         )
 
     def _persist_episode(self, snap: Snapshot, ep: Episode) -> None:

@@ -133,3 +133,115 @@ def test_phase1_in_lap_box_gating_and_practice_wear_preserved(rule_id: str) -> N
             _ages={"car_damage": 0.1, "lap_data": 0.1},
         )
         assert "wear_front_left" in {c.rule.id for c in engine.evaluate(practice_snap).candidates}
+
+
+@pytest.mark.parametrize(
+    ("higher", "lower"),
+    [
+        ("teammate_fight", "battle_attack"),
+        ("teammate_fight_behind", "battle_defend"),
+        ("teammate_fight_behind", "battle_let_by"),
+        ("teammate_hold", "teammate_fight"),
+        ("teammate_hold", "battle_attack"),
+        ("three_to_go", "penalty_cost"),
+        ("last_lap", "penalty_cost"),
+        ("last_lap_attack", "battle_attack"),
+        ("last_lap_attack", "battle_defend"),
+        ("last_lap_attack", "battle_let_by"),
+        ("last_lap_attack", "battle_patience"),
+        ("last_lap_attack", "penalty_cost"),
+        ("last_lap_defend", "battle_attack"),
+        ("last_lap_defend", "battle_defend"),
+        ("last_lap_defend", "battle_let_by"),
+        ("last_lap_defend", "battle_patience"),
+        ("last_lap_defend", "penalty_cost"),
+    ],
+)
+def test_phase2_supersedes(higher: str, lower: str) -> None:
+    rules, _ = _rules_by_id()
+    assert lower in rules[higher].supersedes
+
+
+def test_phase2_resolved_by_and_penalty_rearm_invariants() -> None:
+    rules, _ = _rules_by_id()
+    assert "last_lap_attack" in rules["battle_attack"].resolved_by
+    assert {"teammate_fight_behind", "last_lap_defend"} <= set(rules["battle_defend"].resolved_by)
+    assert {"teammate_fight_behind", "last_lap_defend"} <= set(rules["battle_let_by"].resolved_by)
+    assert "teammate_behind" in rules["battle_let_by"].suppress_when
+    assert "penalty_s" in rules["penalty_cost"].rearm_on_change
+    assert not (
+        {"three_to_go", "last_lap", "last_lap_attack", "last_lap_defend"}
+        & set(rules["penalty_cost"].resolved_by)
+    )
+
+
+def test_phase2_penalty_last_lap_dedup_and_new_penalty_rearm() -> None:
+    from pitwall.audio.dispatcher import Dispatcher
+    from pitwall.clock import VirtualClock
+
+    settings = ConfigStore(isolated=True).current()
+    engine = RuleEngine(
+        settings.rules, thresholds=settings.thresholds, mode=settings.resolved_mindset()
+    )
+    clock = VirtualClock(10.0)
+    disp = Dispatcher(settings.policy, clock)
+
+    # (a) Existing penalty at lap start: last_lap speaks penalty info and supersedes penalty_cost
+    snap_start = make_snapshot(
+        10.0,
+        session_kind="race",
+        phase="racing",
+        total_laps=10,
+        lap_num=10,
+        laps_remaining=1,
+        sector=0,
+        position=3,
+        penalty_s=5,
+        penalty_position=4,
+        penalty_margin_s=-1.2,
+        penalty_threat_name="NORRIS",
+        _ages={"lap_data": 0.1},
+    )
+    disp.submit(engine.evaluate(snap_start).candidates, snap_start)
+    assert [d.rule_id for d in disp.drain(10.0)] == ["last_lap"]
+
+    # (b) Plain last_lap at lap start, then a new penalty 10s later fires penalty_cost immediately
+    engine2 = RuleEngine(
+        settings.rules, thresholds=settings.thresholds, mode=settings.resolved_mindset()
+    )
+    clock2 = VirtualClock(10.0)
+    disp2 = Dispatcher(settings.policy, clock2)
+    snap_clean = make_snapshot(
+        10.0,
+        session_kind="race",
+        phase="racing",
+        total_laps=10,
+        lap_num=10,
+        laps_remaining=1,
+        sector=0,
+        position=3,
+        penalty_s=0,
+        penalty_position=3,
+        _ages={"lap_data": 0.1},
+    )
+    disp2.submit(engine2.evaluate(snap_clean).candidates, snap_clean)
+    assert [d.rule_id for d in disp2.drain(10.0)] == ["last_lap"]
+
+    clock2.advance(10.0)
+    snap_new_pen = make_snapshot(
+        20.0,
+        session_kind="race",
+        phase="racing",
+        total_laps=10,
+        lap_num=10,
+        laps_remaining=1,
+        sector=1,
+        position=3,
+        penalty_s=5,
+        penalty_position=4,
+        penalty_margin_s=-1.2,
+        penalty_threat_name="NORRIS",
+        _ages={"lap_data": 0.1},
+    )
+    disp2.submit(engine2.evaluate(snap_new_pen).candidates, snap_new_pen)
+    assert "penalty_cost" in [d.rule_id for d in disp2.drain(20.0)]

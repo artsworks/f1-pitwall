@@ -60,6 +60,16 @@ class BattleInputs:
     closing_sd_s: float = 0.0
     pass_prob_min: float = 0.0
     driver: DriverScale = NEUTRAL
+    overtake_available: bool = False
+    true_rival_ahead_idx: int = -1
+    true_rival_behind_idx: int = -1
+    player_stops_owed: int = 0
+    road_ahead_stops_owed: int = 0
+    road_behind_stops_owed: int = 0
+    road_ahead_penalty_s: int = 0
+    road_behind_penalty_s: int = 0
+    road_ahead_adjusted_gap_s: float = -math.inf
+    road_behind_adjusted_gap_s: float = math.inf
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +102,8 @@ class Battle:
     result_rival_idx: int = -1
     catch_prob: float = 0.0
     chase_prob: float = 0.0
+    rival_ahead_off_strategy: bool = False
+    rival_behind_off_strategy: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +138,45 @@ def closings(inp: BattleInputs) -> tuple[float, float]:
     return closing(inp.trend_ahead_s, ahead), closing(inp.trend_behind_s, behind)
 
 
+def _overtake_now(inp: BattleInputs, th: Mapping[str, object]) -> bool:
+    """True when overtake/DRS is usable now; pre-2026 retains the gap fallback."""
+    if inp.regulations_2026:
+        return inp.overtake_active or inp.overtake_available
+    return inp.overtake_active or (
+        _finite(inp.gap_ahead_s) and inp.gap_ahead_s <= _th(th, "drs_detection_gap_s", 1.0)
+    )
+
+
+def _pass_floor(inp: BattleInputs, drv: DriverScale) -> float:
+    if inp.pass_prob_min > 0:
+        return inp.pass_prob_min
+    return drv.pass_prob_min if drv is not NEUTRAL else 0.0
+
+
+def _effective_pass_prob(
+    inp: BattleInputs,
+    th: Mapping[str, object],
+    raw_pass_prob: float | None,
+    driver: DriverScale | None = None,
+) -> tuple[float | None, float | None]:
+    if raw_pass_prob is None:
+        return None, None
+    drv = inp.driver if driver is None else driver
+    floor = _pass_floor(inp, drv)
+    base_floor = _th(th, "battle_attack_prob_min", 0.3)
+    scaled_pass = raw_pass_prob * drv.confidence_factor
+    if floor > 0.0:
+        if scaled_pass < floor:
+            eff_pass = min(scaled_pass, max(0.0, base_floor - 0.01))
+        elif floor < base_floor:
+            eff_pass = max(scaled_pass, base_floor + (scaled_pass - floor))
+        else:
+            eff_pass = scaled_pass
+    else:
+        eff_pass = scaled_pass
+    return scaled_pass, eff_pass
+
+
 def _effective_attack_gap(
     inp: BattleInputs,
     th: Mapping[str, object],
@@ -133,13 +184,7 @@ def _effective_attack_gap(
     driver: DriverScale | None = None,
 ) -> float:
     drv = inp.driver if driver is None else driver
-    floor = (
-        inp.pass_prob_min
-        if inp.pass_prob_min > 0
-        else drv.pass_prob_min
-        if drv is not NEUTRAL
-        else 0.0
-    )
+    floor = _pass_floor(inp, drv)
     if floor <= 0.0:
         return inp.attack_gap_s
     if raw_pass_prob is not None and raw_pass_prob * drv.confidence_factor < floor:
@@ -147,6 +192,22 @@ def _effective_attack_gap(
     if drv.confidence_factor < 1.0:
         return min(inp.attack_gap_s, _th(th, "battle_defend_gap_s", 1.0))
     return inp.attack_gap_s
+
+
+def _battle_windows(
+    inp: BattleInputs,
+    th: Mapping[str, object],
+    *,
+    attack_open: bool,
+    defend_open: bool,
+    raw_pass_prob: float | None = None,
+    driver: DriverScale | None = None,
+) -> tuple[float, float, float]:
+    hyst = _th(th, "gap_hysteresis_s", 0.3)
+    eff_attack_gap = _effective_attack_gap(inp, th, raw_pass_prob, driver)
+    attack_gap = eff_attack_gap + (hyst if attack_open else 0.0)
+    defend_gap = _th(th, "battle_defend_gap_s", 1.0) + (hyst if defend_open else 0.0)
+    return eff_attack_gap, attack_gap, defend_gap
 
 
 def classify(
@@ -157,19 +218,35 @@ def classify(
     raw_pass_prob: float | None = None,
     driver: DriverScale | None = None,
 ) -> str:
-    hyst = _th(th, "gap_hysteresis_s", 0.3)
-    defend_gap = _th(th, "battle_defend_gap_s", 1.0) + (hyst if prev == DEFENDING else 0.0)
-    base_attack_gap = _effective_attack_gap(inp, th, raw_pass_prob, driver)
-    attack_gap = base_attack_gap + (hyst if prev == ATTACKING else 0.0)
+    _, attack_gap, defend_gap = _battle_windows(
+        inp,
+        th,
+        attack_open=(prev == ATTACKING),
+        defend_open=(prev == DEFENDING),
+        raw_pass_prob=raw_pass_prob,
+        driver=driver,
+    )
     threat_gap = _th(th, "battle_threat_gap_s", 3.0)
     catch_gap = _th(th, "battle_catch_gap_s", 5.0)
     min_rate = _th(th, "battle_closing_min_s", 0.2)
     ahead = inp.ahead_idx >= 0 and _finite(inp.gap_ahead_s)
     behind = inp.behind_idx >= 0 and _finite(inp.gap_behind_s)
     c_ahead, c_behind = closings(inp)
-    if behind and inp.gap_behind_s <= defend_gap:
+    in_attack = ahead and inp.gap_ahead_s <= attack_gap
+    in_defend = behind and inp.gap_behind_s <= defend_gap
+    if in_attack and in_defend:
+        _, eff_pass = _effective_pass_prob(inp, th, raw_pass_prob, driver)
+        if (
+            _overtake_now(inp, th)
+            and eff_pass is not None
+            and eff_pass >= _th(th, "battle_attack_prob_min", 0.3)
+            and c_ahead > 0
+        ):
+            return ATTACKING
         return DEFENDING
-    if ahead and inp.gap_ahead_s <= attack_gap:
+    if in_defend:
+        return DEFENDING
+    if in_attack:
         return ATTACKING
     if behind and inp.gap_behind_s <= threat_gap and c_behind > 0 and c_behind >= min_rate:
         if (inp.gap_behind_s - defend_gap) / c_behind <= inp.laps_remaining:
@@ -364,18 +441,17 @@ class BattleTracker:
         behind_changed = inp.behind_idx >= 0 and inp.behind_idx != self.prev_behind_idx
         self.prev_behind_idx = inp.behind_idx
         drv = inp.driver if driver is None else driver
-        # The gap fallback covers pre-2026 data only. F1 26 sends overtake_active.
-        overtake_now = inp.overtake_active or (
-            not inp.regulations_2026
-            and _finite(inp.gap_ahead_s)
-            and inp.gap_ahead_s <= _th(th, "drs_detection_gap_s", 1.0)
-        )
+        overtake_now = _overtake_now(inp, th)
         raw_pass_prob = rates.pass_overtake if overtake_now else rates.pass_no_overtake
         mode = classify(inp, th, self.mode, raw_pass_prob=raw_pass_prob, driver=drv)
-        hyst = _th(th, "gap_hysteresis_s", 0.3)
-        eff_attack_gap = _effective_attack_gap(inp, th, raw_pass_prob, drv)
-        a_gap = eff_attack_gap + (hyst if self.attack is not None else 0.0)
-        d_gap = _th(th, "battle_defend_gap_s", 1.0) + (hyst if self.defend is not None else 0.0)
+        eff_attack_gap, a_gap, d_gap = _battle_windows(
+            inp,
+            th,
+            attack_open=(self.attack is not None),
+            defend_open=(self.defend is not None),
+            raw_pass_prob=raw_pass_prob,
+            driver=drv,
+        )
         a_rival = (
             inp.ahead_idx
             if inp.ahead_idx >= 0 and _finite(inp.gap_ahead_s) and inp.gap_ahead_s <= a_gap
@@ -416,26 +492,21 @@ class BattleTracker:
         else:
             catch_prob = 1.0 if c_ahead > 0 and need / c_ahead <= inp.laps_remaining else 0.0
 
-        floor = (
-            inp.pass_prob_min
-            if inp.pass_prob_min > 0
-            else drv.pass_prob_min
-            if drv is not NEUTRAL
-            else 0.0
-        )
-        base_floor = _th(th, "battle_attack_prob_min", 0.3)
-        scaled_pass = raw_pass_prob * drv.confidence_factor
-        if floor > 0.0:
-            if scaled_pass < floor:
-                eff_pass = min(scaled_pass, max(0.0, base_floor - 0.01))
-            elif floor < base_floor:
-                eff_pass = max(scaled_pass, base_floor + (scaled_pass - floor))
-            else:
-                eff_pass = scaled_pass
-        else:
-            eff_pass = scaled_pass
+        floor = _pass_floor(inp, drv)
+        scaled_pass, eff_pass = _effective_pass_prob(inp, th, raw_pass_prob, drv)
+        assert scaled_pass is not None and eff_pass is not None
         chase_pass = rates.pass_overtake * drv.confidence_factor
         chase_prob = 0.0 if (floor > 0.0 and chase_pass < floor) else catch_prob * chase_pass
+        rival_ahead_off_strategy = (
+            inp.ahead_idx >= 0
+            and math.isfinite(inp.road_ahead_adjusted_gap_s)
+            and inp.road_ahead_adjusted_gap_s > 0
+        )
+        # Note: _stops_owed covers the dry two-compound rule only (not multi-stop
+        # predictions), and rival_behind_off_strategy never triggers on player penalties.
+        rival_behind_off_strategy = (
+            inp.behind_idx >= 0 and inp.road_behind_stops_owed < inp.player_stops_owed
+        )
         return Battle(
             mode=mode,
             mode_laps=max(0, inp.lap_num - self.since_lap),
@@ -460,6 +531,8 @@ class BattleTracker:
             result_rival_idx=self.result_rival if recent else -1,
             catch_prob=round(catch_prob, 2),
             chase_prob=round(chase_prob, 2),
+            rival_ahead_off_strategy=rival_ahead_off_strategy,
+            rival_behind_off_strategy=rival_behind_off_strategy,
         )
 
 
