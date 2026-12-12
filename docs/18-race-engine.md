@@ -649,15 +649,30 @@ rival no longer ahead) or `failed`; defend → `held` or `lost`. Episodes shorte
 `battle_prior_weight` pseudo-episodes, so one race can't swing them. The default pass priors
 (`battle_pass_overtake_prior` and `battle_pass_no_overtake_prior`) are both 0.6.
 
-**Calls** (shared `battle` cooldown group, budgeted; mode calls re-arm each lap so a
-budget-suppressed call is retried): `battle_catching` ("Push now…, on him in 4 laps"),
-`battle_attack` ("Hammer time", only when `battle_pass_prob ≥ battle_attack_prob_min`),
-`battle_patience` (stuck in range where passing is hard: "stay with him, look after the
-tyres"), `battle_defend` (P2), `battle_under_threat`, `battle_manage` (every
-`battle_manage_every_laps`), and encouragement `battle_passed` / `battle_held` /
-`battle_lost`. `battle_let_by` (P2) tells the driver to let a chaser pass when the
-hold rate is low, the chaser has fresher tyres, and enough laps remain. Its thresholds
-are `battle_letby_hold_max`, `battle_letby_tyre_laps`, and `battle_letby_min_laps`.
+**Calls** (budgeted; mode calls re-arm each lap so a budget-suppressed call is
+retried): `battle_catching` ("Push now…, on him in 4 laps"), `battle_attack`
+("Hammer time", only when `battle_attack_pass_prob ≥ battle_attack_prob_min`;
+surfaces a cautious clean-pass-only tier when `rival_ahead_off_strategy` is true),
+`battle_patience` (stuck in range where passing is hard: "stay with him, look after
+the tyres"; also has a `rival_ahead_off_strategy` tier), `battle_defend` (P2),
+`battle_under_threat`, `battle_manage` (every `battle_manage_every_laps`), and
+encouragement `battle_passed` / `battle_held` / `battle_lost`. In 3-car trains
+(within both attack and defend windows), `classify()` chooses `attacking` to break
+the tow when `overtake_now` (in F1 26: `overtake_active or overtake_available`) and
+effective pass probability meets `battle_attack_prob_min` while closing; otherwise
+`defending`. `battle_let_by` (P2) tells the driver to let a chaser pass when the
+hold rate is low, the chaser has fresher tyres, and enough laps remain, OR when
+`rival_behind_off_strategy` is true (car behind already stopped while we still owe a
+mandatory stop — never triggered by player time penalties) and the chaser is closing.
+Its thresholds are `battle_letby_hold_max`, `battle_letby_tyre_laps`, and
+`battle_letby_min_laps`. `teammate_fight` handles a teammate ahead (`not
+teammate_behind`), while `teammate_fight_behind` handles a teammate within 1 s behind
+(superseding `battle_defend`/`battle_let_by` and suppressing `battle_let_by` while
+within range; `battle_defend` resumes after the 30 s `resolved_by` window). On the
+final 3 laps, `three_to_go`, `last_lap`, `last_lap_attack`, and `last_lap_defend`
+surface `penalty_position`, `penalty_need_s`, and `penalty_threat_name` when
+`penalty_places > 0`, superseding `penalty_cost` at lap start while `penalty_cost`
+re-arms via `rearm_on_change: [penalty_s]` if a new penalty arrives mid-lap.
 
 ## Rules (`config/defaults/rules/race_*.yaml`)
 
@@ -684,7 +699,7 @@ reference the `pit_plan_*`/`predicted_lap_ms`/`laps_of_pace` fields in `when`/`s
 | `overtake_mode` | 2 | `energy_mode == 'attack_ok' and overtake_active and aero_zone_ahead and gap_ahead_s <= mode.overtake_call_gap_s` |
 | `overtake_earned` / `overtake_lost` | 3/3 | `overtake_available and not overtake_active` / `overtake_active and not overtake_available and gap_ahead_s < th.overtake_lost_call_gap_s` |
 | `energy_charge_for_battle` | 3 | sector 1, `battle_mode == 'catching'`, `battle_catch_laps <= th.battle_charge_catch_laps`, `ers_store_pct < th.battle_charge_store_pct` |
-| `battle_let_by` | 2 | low hold rate, chaser on fresher tyres, and `battle_threat_laps <= laps_remaining * 0.5` |
+| `battle_let_by` | 2 | low hold rate + chaser on fresher tyres + `battle_threat_laps <= laps_remaining * 0.5`, or `rival_behind_off_strategy and battle_closing_behind_s > 0` |
 | `energy_burst` | 3 | sector 2, `battle_mode == 'attacking' and energy_mode == 'on_budget' and ers_store_pct < th.energy_burst_store_pct` |
 | `penalty` | 1 | `penalty_recent and penalty_kind == 'time'` (PENA types 0/1/4 only; warnings, lap invalidations and retirements carry `time_s = 255` and are not penalties) |
 | `penalty_pit` | 1 | `penalty_kind in ('drive_through','stop_go')` |

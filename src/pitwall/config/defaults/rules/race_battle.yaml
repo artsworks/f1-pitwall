@@ -52,6 +52,7 @@ rules:
     cooldown_s: 60
     cooldown_group: battle_ahead
     conflict_group: battle_call
+    resolved_by: [last_lap_attack]
     requires: [lap_data]
     say:
       - "You're in range of {rival_ahead_name}. Hammer time"
@@ -61,6 +62,10 @@ rules:
       - "{rival_ahead_name} {gap_ahead_s:.1f} ahead. Go and take a look"
       - "Right, let's push. {rival_ahead_name} ahead, have a go"
     severity:
+      - when: "rival_ahead_off_strategy"
+        say:
+          - "{rival_ahead_name} is not in our race, {gap_ahead_s:.1f} ahead. Clean pass only, no risks"
+          - "{rival_ahead_name} ahead isn't in our race. Only pass if it's clean"
       - when: "laps_remaining <= 3"
         priority: 2
         say:
@@ -96,17 +101,23 @@ rules:
       - "Difficult pass. Stay with {rival_ahead_name}, look after the tyres"
       - "Patient now with {rival_ahead_name}. Save the rears"
       - "Hold position behind {rival_ahead_name}. Wait for the right moment"
+    severity:
+      - when: "rival_ahead_off_strategy"
+        say:
+          - "{rival_ahead_name} isn't in our race. Stay patient, save tyres"
+          - "No need to force it on {rival_ahead_name}, not our race. Save tyres"
   - id: battle_defend
     sessions: [race]
     min_lap: 2
     priority: 2
     urgency: tactical
-    when: "phase == 'racing' and battle_mode == 'defending' and sector != 2 and not (battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5 and laps_remaining > th.battle_letby_min_laps)"
+    when: "phase == 'racing' and battle_mode == 'defending' and sector != 2 and not (((battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5) or (rival_behind_off_strategy and battle_closing_behind_s > 0)) and laps_remaining > th.battle_letby_min_laps)"
     clear_when: "sector == 2 or battle_mode != 'defending'"
     still_true: "phase == 'racing'"
     cooldown_s: 60
     cooldown_group: battle_behind
     contradicts: [energy_under]
+    resolved_by: [teammate_fight_behind, last_lap_defend]
     requires: [lap_data]
     say:
       - "{rival_behind_name} {gap_behind_s:.1f} behind, {battle_pace_behind}"
@@ -147,19 +158,26 @@ rules:
     min_lap: 2
     priority: 2
     urgency: tactical
-    when: "phase == 'racing' and battle_mode == 'defending' and sector != 2 and battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5 and laps_remaining > th.battle_letby_min_laps"
-    clear_when: "sector == 2 or battle_mode != 'defending' or not (battle_hold_prob < th.battle_letby_hold_max and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5 and laps_remaining > th.battle_letby_min_laps) or battle_behind_changed"
-    still_true: "phase == 'racing' and battle_mode == 'defending' and battle_hold_prob < th.battle_letby_hold_max and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5 and laps_remaining > th.battle_letby_min_laps"
+    when: "phase == 'racing' and battle_mode == 'defending' and sector != 2 and ((battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5) or (rival_behind_off_strategy and battle_closing_behind_s > 0)) and laps_remaining > th.battle_letby_min_laps"
+    clear_when: "sector == 2 or battle_mode != 'defending' or not (((battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5) or (rival_behind_off_strategy and battle_closing_behind_s > 0)) and laps_remaining > th.battle_letby_min_laps) or battle_behind_changed"
+    still_true: "phase == 'racing' and battle_mode == 'defending' and ((battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5) or (rival_behind_off_strategy and battle_closing_behind_s > 0)) and laps_remaining > th.battle_letby_min_laps"
+    suppress_when: {teammate_behind: "teammate_fight and teammate_behind"}
     cooldown_s: 120
     cooldown_group: battle_behind
     conflict_group: battle_call
     contradicts: [battle_defend]
+    resolved_by: [teammate_fight_behind, last_lap_defend]
     requires: [lap_data]
     say:
       - "He's on fresher tyres, not in our race. Let him go, save the tyres"
       - "{rival_behind_name} will get through. Let him by, protect your stint"
       - "Fresher tyres, but not our race. Let him through and save the tyres"
       - "{rival_behind_name} will pass. Let him go, protect the stint"
+    severity:
+      - when: "rival_behind_off_strategy"
+        say:
+          - "{rival_behind_name} has already stopped, not our race. Let him by, save the tyres"
+          - "{rival_behind_name} is off strategy, not in our race. Let him go, protect the stint"
   - id: battle_under_threat
     sessions: [race]
     min_lap: 2
@@ -387,9 +405,10 @@ rules:
   - id: teammate_fight
     sessions: [race]
     priority: 2
-    when: "phase == 'racing' and teammate_fight"
-    clear_when: "not teammate_fight"
+    when: "phase == 'racing' and teammate_fight and not teammate_behind"
+    clear_when: "not teammate_fight or teammate_behind"
     cooldown_s: 300
+    cooldown_group: teammate_fight
     supersedes: [battle_attack]
     requires: [lap_data, participants]
     say:
@@ -410,6 +429,25 @@ rules:
           - "{teammate_name} again. Keep the racing clean"
           - "Still your team-mate. Bring both cars home safely"
           - "No risks with {teammate_name}. Keep it clean"
+  - id: teammate_fight_behind
+    sessions: [race]
+    priority: 2
+    urgency: tactical
+    when: "phase == 'racing' and teammate_fight and teammate_behind"
+    clear_when: "not teammate_fight or not teammate_behind"
+    cooldown_s: 300
+    cooldown_group: teammate_fight
+    supersedes: [battle_defend, battle_let_by]
+    requires: [lap_data, participants]
+    say:
+      - "{teammate_name} is behind, {teammate_gap_s:.1f}. Free to race, keep it clean"
+      - "Team-mate {teammate_name} right behind, {teammate_gap_s:.1f}. Race clean, give room"
+      - "{teammate_name} behind you, {teammate_gap_s:.1f}. Defend cleanly, no contact"
+    escalate:
+      - after: 2
+        say:
+          - "Still {teammate_name} behind. Race clean"
+          - "{teammate_name} again behind. Both cars home safely"
   # Team orders (docs/research/team-orders.md)
   - id: teammate_hold
     sessions: [race]
