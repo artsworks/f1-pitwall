@@ -3,6 +3,7 @@ overrides, deep-merged, hash-stamped (docs/08)."""
 
 from __future__ import annotations
 
+import collections
 import math
 from typing import Any, Literal
 
@@ -501,6 +502,19 @@ class Settings(BaseModel):
                             f"rule {rule.id!r} references unknown rule {referenced_id!r} "
                             f"in {field_name}"
                         )
+        direct = {rule.id: list(rule.supersedes) for rule in self.rules}
+        for rule in self.rules:
+            expanded: list[str] = []
+            seen = {rule.id}
+            queue = collections.deque(direct[rule.id])
+            while queue:
+                target = queue.popleft()
+                if target in seen:
+                    continue
+                seen.add(target)
+                expanded.append(target)
+                queue.extend(direct.get(target, ()))
+            rule.supersedes = expanded
         return self
 
     @model_validator(mode="after")

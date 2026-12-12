@@ -63,6 +63,7 @@ rules:
     still_true: "phase in ('racing', 'sc', 'vsc') and max(damage.front_left_wing, damage.front_right_wing) >= th.front_wing_lost_pct and laps_remaining > th.pit_min_laps_left"
     cooldown_s: 60
     conflict_group: front_wing_lost
+    supersedes: [weather_box_now]
     requires: [car_damage, lap_data]
     say:
       - "Front wing's gone. Box, box, new nose"
@@ -81,6 +82,7 @@ rules:
     still_true: "phase in ('racing', 'sc', 'vsc') and max(damage.front_left_wing, damage.front_right_wing) >= th.front_wing_lost_pct and laps_remaining <= th.pit_min_laps_left"
     cooldown_s: 60
     conflict_group: front_wing_lost
+    supersedes: [weather_box_now]
     requires: [car_damage, lap_data]
     say:
       - "Wing's gone, too late to stop. Nurse it home"
@@ -95,6 +97,7 @@ rules:
     clear_when: "puncture_corner == ''"
     still_true: "puncture_corner != ''"
     cooldown_s: 60
+    supersedes: [weather_box_now]
     contradicts: [battle_attack]
     requires: [car_damage]
     say:
@@ -662,8 +665,10 @@ rules:
     urgency: info
     brief: "Front left tyre wear"
     when: "wear_hot_corner == 'front left' and laps_remaining != 1"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'front left'"
     cooldown_s: 300
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_damage, lap_data]
     say:
       - "Front left wearing {wear_hot_ratio:.1f} times faster. Less entry speed, right-handers"
@@ -678,8 +683,10 @@ rules:
     urgency: info
     brief: "Front right tyre wear"
     when: "wear_hot_corner == 'front right' and laps_remaining != 1"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'front right'"
     cooldown_s: 300
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_damage, lap_data]
     say:
       - "Front right wearing {wear_hot_ratio:.1f} times faster. Less entry speed, left-handers"
@@ -694,8 +701,10 @@ rules:
     urgency: info
     brief: "Rear left tyre wear"
     when: "wear_hot_corner == 'rear left' and laps_remaining != 1"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'rear left'"
     cooldown_s: 300
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_damage, lap_data]
     say:
       - "Rear left wearing {wear_hot_ratio:.1f} times faster. Smooth out of right-handers"
@@ -710,8 +719,10 @@ rules:
     urgency: info
     brief: "Rear right tyre wear"
     when: "wear_hot_corner == 'rear right' and laps_remaining != 1"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'rear right'"
     cooldown_s: 300
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_damage, lap_data]
     say:
       - "Rear right wearing {wear_hot_ratio:.1f} times faster. Smooth out of left-handers"
@@ -726,8 +737,10 @@ rules:
     urgency: info
     brief: "Front tyre wear report"
     when: "wear_hot_corner == 'fronts' and laps_remaining != 1"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'fronts'"
     cooldown_s: 300
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_damage, lap_data]
     say:
       - "Fronts wearing {wear_hot_ratio:.1f} times the rears. Slow in, fast out"
@@ -742,8 +755,10 @@ rules:
     urgency: info
     brief: "Rear tyre wear report"
     when: "wear_hot_corner == 'rears' and laps_remaining != 1"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'rears'"
     cooldown_s: 300
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_damage, lap_data]
     say:
       - "Rears wearing {wear_hot_ratio:.1f} times the fronts. Smooth throttle"
@@ -757,10 +772,13 @@ rules:
     priority: 1
     urgency: execution
     decision_point: pit_entry
-    supersedes: [box_now]
+    conflict_group: pit_or_stay
+    supersedes: [box_now, overcut_stay_out, overcut_defend]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field]
     when: "phase == 'sc' and sc_escalated and pit_status == 0 and pit_plan == 'cheap_stop' and pit_plan_risk <= mode.position_loss_risk_max and pit_plan_gain_s >= 0 and laps_remaining > th.pit_min_laps_left"
     clear_when: "not sc_escalated or pit_status != 0 or pit_plan != 'cheap_stop'"
     still_true: "phase == 'sc' and sc_escalated and pit_plan == 'cheap_stop'"
+    unchanged: [pit_decision_key]
     cooldown_s: 45
     cooldown_group: pit
     requires: [lap_data]

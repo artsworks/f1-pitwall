@@ -175,29 +175,6 @@ rules:
       - "Pit window open, Plan {active_plan}. Aim for lap {plan_target_lap}"
       - "Window's open for Plan {active_plan}. Target lap {plan_target_lap}"
   # {plan_next_compound} is the planned tyre, not the MFD pit-menu choice (not in telemetry).
-  - id: plan_target_lap
-    sessions: [race]
-    priority: 1
-    urgency: tactical
-    when: "phase == 'racing' and on_plan and plan_stops_left > 0 and plan_target_lap == lap_num and laps_remaining > th.pit_min_laps_left"
-    clear_when: "plan_target_lap != lap_num"
-    still_true: "phase == 'racing' and plan_target_lap == lap_num"
-    cooldown_s: 45
-    cooldown_group: pit
-    requires: [lap_data]
-    say:
-      - "Target lap. Plan {active_plan}, box box, {plan_next_compound}s"
-      - "Target lap. Box, {plan_next_compound}s, Plan {active_plan}"
-      - "Box box, box box. Plan {active_plan}, {plan_next_compound}s"
-      - "Target lap. Plan {active_plan}, box for {plan_next_compound}s"
-      - "Box this lap. Plan {active_plan}, fit {plan_next_compound}s"
-      - "Pit now for {plan_next_compound}s. Plan {active_plan}"
-    on_ack:
-      - "Copy, box this lap"
-      - "Understood, box this lap"
-    on_neg:
-      - "Understood, extend. We'll look again next lap"
-      - "Copy, extend one lap. We'll review next time round"
   # Pit calls read the optimiser's plan (docs/18). The gate fields sit in
   # `when` so the prediction and its confidence land in the decision log.
   - id: box_now
@@ -207,9 +184,10 @@ rules:
     decision_point: pit_entry
     outcome_score: "pit_plan_gain_s - pit_plan_risk"
     conflict_group: pit_or_stay
-    supersedes: [box_in_n]
+    supersedes: [plan_sc_box, box_in_n, rain_stay_out]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field]
     contradicts: [weather_to_inter, weather_to_wet, weather_to_dry, battle_held, tyre_life]
-    when: "phase in ('racing', 'sc', 'vsc', 'in_lap') and pit_plan in ('box_now', 'cheap_stop', 'free_stop', 'undercut') and (pit_plan_confidence >= mode.pit_confidence_min or laps_of_pace < 1) and pit_plan_risk <= mode.position_loss_risk_max and pit_plan_gain_s >= 0 and laps_remaining > th.pit_min_laps_left"
+    when: "phase in ('racing', 'sc', 'vsc', 'in_lap') and pit_plan in ('box_now', 'cheap_stop', 'free_stop', 'undercut') and (pit_plan_confidence >= mode.pit_confidence_min or laps_of_pace < 1 or pit_stop_mandatory_due) and pit_plan_risk <= mode.position_loss_risk_max and pit_plan_gain_s >= 0 and laps_remaining > th.pit_min_laps_left"
     suppress_when: {in_lap: "phase == 'in_lap'"}
     clear_when: "phase not in ('racing', 'sc', 'vsc') or pit_plan not in ('box_now', 'cheap_stop', 'free_stop', 'undercut')"
     still_true: "phase in ('racing', 'sc', 'vsc') and pit_plan in ('box_now', 'cheap_stop', 'free_stop', 'undercut')"
@@ -235,6 +213,9 @@ rules:
     priority: 1
     urgency: execution
     decision_point: pit_entry
+    conflict_group: pit_or_stay
+    supersedes: [box_in_n, rain_stay_out]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field]
     when: "phase in ('sc', 'vsc') and active_plan == 'C' and plan_switch_reason == 'sc' and plan_switch_lap == lap_num and laps_remaining > th.pit_min_laps_left"
     clear_when: "active_plan != 'C' or plan_switch_lap != lap_num"
     still_true: "phase in ('sc', 'vsc') and active_plan == 'C'"
@@ -264,7 +245,11 @@ rules:
     priority: 1
     urgency: execution
     decision_point: pit_entry
+    conflict_group: pit_or_stay
+    supersedes: [box_in_n, overcut_stay_out, overcut_defend]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field, pit_cancel_box]
     when: "phase in ('sc', 'vsc') and sc_call == 'stay' and pit_status == 0"
+    suppress_when: {pit_cancel_active: "pit_cancel != ''"}
     clear_when: "phase not in ('sc', 'vsc')"
     unchanged: [pit_decision_key]
     cooldown_s: 120
@@ -281,6 +266,8 @@ rules:
     priority: 1
     urgency: execution
     conflict_group: pit_or_stay
+    supersedes: [sc_stay_out, overcut_stay_out, overcut_defend, box_in_n, rain_stay_out]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field]
     when: "phase in ('racing', 'sc', 'vsc', 'in_lap') and pit_cancel"
     clear_when: "not pit_cancel"
     still_true: "pit_cancel"
@@ -325,7 +312,10 @@ rules:
     priority: 2
     urgency: execution
     decision_point: line
+    conflict_group: pit_or_stay
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field, pit_cancel_box, sc_stay_out]
     when: "phase == 'racing' and pit_plan == 'box_in_n' and pit_plan_confidence >= mode.pit_confidence_min and pit_plan_gain_s >= mode.pit_gain_min_s"
+    suppress_when: {pit_cancel_active: "pit_cancel != ''"}
     clear_when: "pit_plan != 'box_in_n'"
     still_true: "pit_plan == 'box_in_n'"
     unchanged: [pit_decision_key]
@@ -344,10 +334,14 @@ rules:
     priority: 2
     outcome_score: "overcut_s if laps_of_pace >= th.overcut_laps else -99"
     conflict_group: pit_or_stay
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field, pit_cancel_box, sc_stay_out]
     when: "phase == 'racing' and pit_plan == 'overcut' and pit_plan_confidence >= mode.pit_confidence_min"
+    suppress_when: {pit_cancel_active: "pit_cancel != ''"}
     clear_when: "pit_plan != 'overcut'"
+    still_true: "phase == 'racing' and pit_plan == 'overcut'"
+    unchanged: [pit_decision_key]
     cooldown_s: 60
-    cooldown_group: pit
+    cooldown_group: pit_stay
     requires: [lap_data, session_history]
     say:
       - "{pit_plan_rival_name} has boxed. Stay out and push, overcut is on"
@@ -363,7 +357,8 @@ rules:
     decision_point: pit_entry
     outcome_score: "pit_plan_gain_s"
     conflict_group: pit_or_stay
-    supersedes: [box_in_n]
+    supersedes: [box_in_n, rain_stay_out]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field]
     when: "phase == 'racing' and pit_plan == 'cover' and pit_plan_confidence >= mode.pit_confidence_min and pit_plan_risk <= mode.position_loss_risk_max and laps_remaining > th.pit_min_laps_left"
     clear_when: "phase != 'racing' or pit_plan != 'cover'"
     still_true: "phase == 'racing' and pit_plan == 'cover'"
@@ -391,11 +386,14 @@ rules:
     outcome_score: "pit_plan_gain_s"
     conflict_group: pit_or_stay
     supersedes: [box_in_n]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field, pit_cancel_box, sc_stay_out]
     when: "phase == 'racing' and pit_plan == 'defend' and pit_plan_confidence >= mode.pit_confidence_min and laps_remaining > th.pit_min_laps_left"
+    suppress_when: {pit_cancel_active: "pit_cancel != ''"}
     clear_when: "phase != 'racing' or pit_plan != 'defend'"
     still_true: "phase == 'racing' and pit_plan == 'defend'"
+    unchanged: [pit_decision_key]
     cooldown_s: 60
-    cooldown_group: pit
+    cooldown_group: pit_stay
     requires: [lap_data]
     say:
       - "Stay out, extend. Their tyres need time, push now"

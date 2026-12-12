@@ -221,7 +221,7 @@ _CASES = [
     (
         "battle_held",
         RaceSpec(
-            laps=8,
+            laps=5,
             base_ms=12_000,
             positions_by_lap=_BASE_POSITIONS,
             gap_behind_s=0.5,

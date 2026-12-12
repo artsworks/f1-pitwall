@@ -130,6 +130,7 @@ def optimise(
     pit_exit_clean: bool,
     restricted: bool,
     stop_mandatory: bool = False,
+    mandatory_due: bool = False,
     driver: DriverScale = NEUTRAL,
     mode: Mapping[str, object],
     th: Mapping[str, object],
@@ -469,6 +470,9 @@ def optimise(
         and pit_exit_clean
     ):
         return plan("free_stop", lap_num, max(delay_gain, gain_min), "Free stop, gap behind")
+    if mandatory_due and (best_k <= 1 or laps_remaining <= min_left + 1):
+        reason = "Damage, stop to restore pace" if damage_pace_ms > 0 else "Mandatory stop due"
+        return plan("box_now", lap_num, max(delay_gain, 0.0), reason, risk=0.0)
     if aggressive and position_risk > risk_max:
         return plan("stay", lap_num + best_k, delay_gain, "Traffic behind", risky=False)
     if best_k == 0:

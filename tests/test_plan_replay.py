@@ -120,7 +120,7 @@ def test_five_lap_race_announces_no_stop_and_debrief_agrees(tmp_path: Path) -> N
     plan = next(call for call in calls if call.rule_id.startswith("plan_"))
     assert (plan.rule_id, plan.lap) == ("plan_announce_no_stop", 1)
     assert "no stop, medium to the end" in plan.text
-    assert not any(call.rule_id in {"box_now", "box_in_n", "plan_target_lap"} for call in calls)
+    assert not any(call.rule_id in {"box_now", "box_in_n"} for call in calls)
     assert db.pit_events_for_session(uid) == []
     debrief = render_debrief(db, uid, engine.store.current())
     assert " · 0 stops · " in debrief
