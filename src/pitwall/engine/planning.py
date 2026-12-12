@@ -51,7 +51,19 @@ from pitwall.strategy.scverdict import ScVerdict, sc_verdict
 _PIT_CANCEL_S = 6.0
 # The rules whose calls are a "box this lap" instruction. A forecast
 # (box_in_n) is not one: its target moving needs no cancel.
-_BOX_RULES = frozenset({"box_now", "plan_sc_box", "cover_box"})
+_BOX_RULES = frozenset({"box_now", "plan_sc_box", "cover_box", "sc_escalated_box"})
+_FORCED_BOX_RULES = frozenset(
+    {
+        "puncture",
+        "front_wing_lost_box",
+        "penalty_serve_this_lap",
+        "weather_box_now",
+        "rain_box_now",
+        "tyre_switch",
+        "tyre_switch_slicks_traffic",
+        "rain_follow_field",
+    }
+)
 
 
 def _true_behind_view(snap: Snapshot) -> tuple[RivalView | None, float]:
@@ -317,6 +329,13 @@ class Planner:
             pit_loss_s = (self.ctx.green_pit_loss_s or snap.pit_loss_s) + wing_loss_s
             sc_status = 0
         verdict = self._verdict(snap, fit, damage_pace_ms, wing_loss_s)
+        stop_mandatory = compound_stop_owed(used, self._plan_thresholds(snap, False))
+        st_plan = self.plan_tracker.state
+        target_lap = st_plan.target_lap if st_plan.active_plan and st_plan.active_plan.stops else 0
+        min_left = self.ctx.th("pit_min_laps_left", 2)
+        mandatory_due = stop_mandatory and (
+            snap.laps_remaining <= min_left + 1 or (target_lap > 0 and snap.lap_num >= target_lap)
+        )
         plan = optimise(
             lap_num=snap.lap_num,
             laps_remaining=snap.laps_remaining,
@@ -335,7 +354,8 @@ class Planner:
             rival_behind_gap_s=behind_gap_s,
             pit_exit_clean=snap.pit_exit_clean,
             restricted=snap.rival_data_restricted,
-            stop_mandatory=compound_stop_owed(used, self._plan_thresholds(snap, False)),
+            stop_mandatory=stop_mandatory,
+            mandatory_due=mandatory_due,
             driver=drv,
             mode=mode,
             th=settings.thresholds,
@@ -439,6 +459,7 @@ class Planner:
             undercut_s=plan.undercut_s,
             overcut_s=plan.overcut_s,
             sc_call=sc_call,
+            pit_stop_mandatory_due=mandatory_due and plan.plan == "box_now",
         )
         return self._plans(snap, fit, plan)
 
@@ -582,11 +603,17 @@ class Planner:
         st: PlanState = tracker.state
         decision = self._pit_decision(snap, st)
         self._note_pit_decision(snap, decision)
+        spoken = getattr(self.ctx.dispatcher, "spoken_this_lap", None)
+        box_spoken = self._box_call_spoken(snap)
+        forced_spoken = bool(spoken is not None and spoken(snap.lap_num, _FORCED_BOX_RULES))
         if not st.active:
             return replace_fast(
                 snap,
                 pit_decision=decision,
                 pit_decision_key=decision_key(decision),
+                pit_action=decision.action,
+                box_call_spoken_this_lap=box_spoken,
+                forced_box_spoken_this_lap=forced_spoken,
                 pit_cancel=self._pit_cancel,
             )
         fields = view_fields(st, snap.lap_num)
@@ -595,6 +622,9 @@ class Planner:
             snap,
             pit_decision=decision,
             pit_decision_key=decision_key(decision),
+            pit_action=decision.action,
+            box_call_spoken_this_lap=box_spoken,
+            forced_box_spoken_this_lap=forced_spoken,
             pit_cancel=self._pit_cancel,
             **{name: getattr(fields, name) for name in _PLAN_FIELD_NAMES},
         )

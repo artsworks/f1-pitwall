@@ -672,6 +672,10 @@ class Snapshot:
     sc_call: str = ""  # "box" or "stay" when the safety-car verdict makes the call
     pit_decision: PitDecision | None = None  # the lap's single pit decision
     pit_decision_key: str = ""  # decision_key(pit_decision), frozen by `unchanged`
+    pit_action: str = ""  # decision.action: "box", "stay", "hold", "later", or ""
+    box_call_spoken_this_lap: bool = False
+    forced_box_spoken_this_lap: bool = False
+    pit_stop_mandatory_due: bool = False
     pit_cancel: str = ""  # "Stay out" / "Hold for rain" while a box reversal is open
     pit_entry_passed: bool = False  # past pit_entry_m this lap: the stop is committed
     active_plan: str = ""

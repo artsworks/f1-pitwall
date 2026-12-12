@@ -18,10 +18,11 @@ Addresses wrong assumptions, hidden confusion and missing tradeoffs.
 
 ## 2. Simplicity first
 
-Addresses overcomplication and bloated abstractions.
+Addresses overcomplication and bloated abstractions. The best code is the code you never write.
 
-- Choose the smallest, clearest solution that meets the goal.
-- Do not add an abstraction, option or layer until a second real use needs it.
+- Write the smallest, clearest code that solves the actual problem.
+- Avoid speculative features, extra dependencies, unnecessary config knobs, and premature abstractions until a second real use needs them.
+- Keep essentials intact: boundary validation, clear error handling, security, and accessibility.
 - Prefer existing code and libraries over new code.
 
 ## 3. Surgical changes
@@ -39,6 +40,7 @@ Addresses weak verification. Tests and clear success criteria give leverage.
 - Define verifiable success criteria before you start.
 - Before a fix, write or find a test that fails. After the fix, confirm that the
   test passes.
+- Keep tests minimalist: write small, fast, behaviour-focused (often table-driven) tests for the bug or invariant. Do not mirror internal implementation details, build mini test frameworks, or duplicate existing coverage.
 - Do not call the work done until every criterion passes.
 
 ## How this maps to this repo

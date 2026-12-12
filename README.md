@@ -1,8 +1,9 @@
 # f1-pitwall
 
-A race engineer for F1 26. It reads the game's UDP telemetry, keeps a model of
-the session, decides what is worth saying, says it over your headset, and shows
-it on a second monitor. Pitwall runs on your local network. Nothing leaves it.
+A race engineer for F1 26. Pitwall reads the game's UDP telemetry, models the
+session, and decides what is worth saying. It speaks calls over your headset
+and shows them on a second monitor. Pitwall runs on your local network, so no
+data leaves your network.
 
 - **Status and known gaps:** [docs/status.md](docs/status.md)
 - **Docs site:** https://artsworks.github.io/f1-pitwall/
@@ -22,13 +23,13 @@ Install on a Mac or Linux server:
 curl -LsSf https://raw.githubusercontent.com/artsworks/f1-pitwall/main/install/install.sh | sh
 ```
 
-[Read the install guide](https://pitwall.arthurku.com/install.html).
+[Read the installation guide](https://pitwall.arthurku.com/install.html).
 
 Mac and Linux servers play speech in the dashboard browser tab only.
 
-Set the game's UDP telemetry, then open `http://localhost:8000` on the second
-monitor. The dashboard goes LIVE when you are on track. Update with the Pitwall
-Update shortcut, or run `pitwall update`.
+Configure UDP telemetry in the game. Open `http://localhost:8000` on the second
+monitor. The dashboard goes LIVE when you are on track. To update Pitwall, open
+the Pitwall Update shortcut or run `pitwall update`.
 
 [docs/getting-started.md](docs/getting-started.md) has the manual installation, the
 game settings, the voice download and troubleshooting.
@@ -47,11 +48,13 @@ Run these commands from the Pitwall folder:
 | Reinstall the Kokoro packages | `uv sync --extra kokoro --reinstall-package kokoro-onnx --reinstall-package onnxruntime-gpu` |
 
 `uv sync` without `--extra kokoro` removes the Kokoro packages and the NVIDIA CUDA
-libraries. `uv run --exact` does the same. Pitwall falls back to Piper while the
-packages are missing. A plain `uv run` keeps the Kokoro packages but does not
-install them when they are missing. Add `--extra kokoro` to `uv run` or `uv sync`
-to install them again. `pitwall update` keeps the Kokoro packages when they are
-installed. It also installs them when `speech.engine` is `kokoro`.
+libraries, and `uv run --exact` does the same. Pitwall falls back to Piper while
+the packages are missing.
+
+A plain `uv run` keeps the Kokoro packages, but it does not install them when
+they are missing. Add `--extra kokoro` to `uv run` or `uv sync` to install them
+again. `pitwall update` keeps the Kokoro packages when they are installed, and
+it installs them when `speech.engine` is `kokoro`.
 
 To type less, add these functions to your PowerShell profile. Replace the path with your
 Pitwall folder.
@@ -66,10 +69,10 @@ After this step, `pw-kokoro start --record full` starts Pitwall with Kokoro and 
 
 ### Wheel buttons
 
-In the game's controls menu, bind a free wheel button to **UDP Action 1**. A single
-press acknowledges the last call, a double press is a negative, and a hold of 2 s
-turns radio silent on or off. [docs/12-driver-input.md](docs/12-driver-input.md)
-lists every input.
+Open the game's controls menu and bind a free wheel button to **UDP Action 1**.
+A single press acknowledges the last call, and a double press sends a negative.
+Hold the button for 2 s to toggle radio silent.
+[docs/12-driver-input.md](docs/12-driver-input.md) lists every input.
 
 ## What it says today
 
@@ -81,8 +84,8 @@ lists every input.
 | Fuel and ERS | Fuel margin, deployment and energy-budget calls |
 | Driving and flags | Wing damage, boost left on, yellow flags, lock-ups, spins and slides |
 
-Calls rotate through several phrasings, and repeat the same mistake often
-enough and the engineer gets drier about it (ADR 0008).
+Calls rotate through several phrasings. If you repeat the same mistake, the
+engineer gets drier about it, as described in ADR 0008.
 
 Every call is a rule in [`src/pitwall/config/defaults/rules/shared.yaml`](src/pitwall/config/defaults/rules/shared.yaml)
 with thresholds in [`thresholds.yaml`](src/pitwall/config/defaults/thresholds.yaml).
@@ -116,8 +119,9 @@ flowchart LR
     rec -.replay, same path.-> ingest
 ```
 
-Recordings replay through the same ingest → state → rules path, so every rule
-is tuned and tested offline against real sessions instead of by driving another race.
+Recordings replay through the same ingest, state, and rules pipeline. You can
+tune and test every rule offline against real sessions instead of driving
+another race.
 
 ## Recording and replay
 
@@ -129,28 +133,28 @@ Pitwall records every session under `recordings/`, which stays local and git-ign
 
 | Command | What it does | Example |
 |---|---|---|
-| `pitwall start` | Run live: listens to game telemetry, makes calls, speaks them. | `pitwall start` |
-| `pitwall doctor` | Check your setup: tests the UDP port and shows which telemetry arrives. | `pitwall doctor --seconds 10` |
-| `pitwall update` | Update Pitwall: pull the latest code with git, then sync dependencies with uv. | `pitwall update` |
+| `pitwall start` | Run live. Listens to game telemetry, makes calls, and speaks them. | `pitwall start` |
+| `pitwall doctor` | Check your setup. Tests the UDP port and shows which telemetry arrives. | `pitwall doctor --seconds 10` |
+| `pitwall update` | Update Pitwall. Pulls the latest code with git, then syncs dependencies with uv. | `pitwall update` |
 | `pitwall replay` | Rerun a recording through the engine to see the calls it makes. | `pitwall replay latest --speed 4 --serve` |
-| `pitwall voice` | Manage speech: list and download voices, pre-render phrases, test audio. | `pitwall voice say "Box this lap"` |
+| `pitwall voice` | Manage speech. Lists and downloads voices, pre-renders phrases, and tests audio. | `pitwall voice say "Box this lap"` |
 | `pitwall debrief` | Export a session debrief as one HTML file you can open or share. | `pitwall debrief` |
 
 Run `pitwall --help` to list every command and `pitwall <command> -h` for its options
 and an example. Run `pitwall --help-all` to list the advanced commands for rule-engine
 work: `diff`, `bench`, `rules check`, `propose`, `tune`, `restore` and `trim`.
 
-## Why it is not just another dashboard
+## Beyond a telemetry dashboard
 
-Gauges are a solved problem. The value here is judgement: knowing that the
-undercut is worth 1.2 seconds, that there are three laps of life left in the
-fronts at this pace, and, above all, knowing when to stay silent.
+Gauges show raw numbers. Pitwall adds race judgement. It calculates that an
+undercut gains 1.2 seconds or that the front tyres have three laps of pace left.
+Most of all, it knows when to stay silent.
 
 - **Record and replay.** Strategy logic is tuned offline against recordings.
 - **Rules as data.** Each call is a declarative rule with its own hysteresis,
   cooldown and phrasing, so tuning is a config edit and every rule has a replay test.
-- **A mindset you set.** Balanced or aggressive: one control that biases pit
-  windows, energy, tyre management and which rival it watches.
+- **A mindset you set.** Choose balanced or aggressive to bias pit windows,
+  energy, tyre management, and which rival Pitwall watches.
 
 ## Documents
 
@@ -159,12 +163,12 @@ fronts at this pace, and, above all, knowing when to stay silent.
 | Document | Contents |
 |---|---|
 | [`docs/status.md`](docs/status.md) | What works today, what is next, known gaps |
-| [`docs/getting-started.md`](docs/getting-started.md) | Install, game settings, after-session commands, recording profiles, replay, troubleshooting |
+| [`docs/getting-started.md`](docs/getting-started.md) | Installation, game settings, after-session commands, recording profiles, replay, troubleshooting |
 | [`docs/07-replay-and-debug.md`](docs/07-replay-and-debug.md) | Recording format, replay CLI, A/B diffing, live diagnostics |
 | [`docs/08-configuration.md`](docs/08-configuration.md) | Settings model, verbosity presets, balanced/aggressive mindset |
 | [`docs/20-learning-loop.md`](docs/20-learning-loop.md) | Automatic grading and upkeep, calibration, learned state |
 | [`docs/25-report-analysis-prompt.md`](docs/25-report-analysis-prompt.md) | Prompt that turns a `pitwall report` zip with bookmarks into issues, fixes and regression tests |
-| [`docs/glossary.md`](docs/glossary.md) | Domain terms: call, urgency class, mindset, stint, phases, priors, upkeep, debrief |
+| [`docs/glossary.md`](docs/glossary.md) | Domain terms covering call, urgency class, mindset, stint, phases, priors, upkeep, and debrief |
 
 **Design**
 
@@ -173,37 +177,37 @@ fronts at this pace, and, above all, knowing when to stay silent.
 | [`docs/02-ingestion.md`](docs/02-ingestion.md) | Packets consumed, parser design, pause/flashback, recording format |
 | [`docs/03-strategy.md`](docs/03-strategy.md) | Rule format, pace and degradation model, pit loss, race and quali calls |
 | [`docs/04-audio-ui.md`](docs/04-audio-ui.md) | Priorities, suppression, speech constraints, WebSocket protocol |
-| [`docs/09-performance.md`](docs/09-performance.md) | Co-hosting with the game: stutter causes, budget, measurement |
-| [`docs/12-driver-input.md`](docs/12-driver-input.md) | Wheel button and spacebar: acknowledge / negative |
-| [`docs/13-league-multiplayer.md`](docs/13-league-multiplayer.md) | Friends-league target: restricted telemetry, league preset |
+| [`docs/09-performance.md`](docs/09-performance.md) | Co-hosting with the game, stutter causes, budget, and measurement |
+| [`docs/12-driver-input.md`](docs/12-driver-input.md) | Wheel button and spacebar inputs for acknowledge and negative |
+| [`docs/13-league-multiplayer.md`](docs/13-league-multiplayer.md) | Friends-league target, restricted telemetry, and league preset |
 | [`docs/15-dashboard-design.md`](docs/15-dashboard-design.md) | Second-monitor dashboard design, v3 (implemented in `web/`) |
-| [`docs/16-debrief-design.md`](docs/16-debrief-design.md) | Session debrief: built sections, grading and deferred work |
+| [`docs/16-debrief-design.md`](docs/16-debrief-design.md) | Session debrief sections, grading, and deferred work |
 | [`docs/17-quali-run-plan.md`](docs/17-quali-run-plan.md) | Qualifying run plan and coaching |
 | [`docs/18-race-engine.md`](docs/18-race-engine.md) | Race engine, tyre life, degradation priors and persistence |
 | [`docs/19-guest-tower.md`](docs/19-guest-tower.md) | Guest timing tower at `/tower` for spectators (design only, not built) |
 | [`docs/21-voice-command.md`](docs/21-voice-command.md) | Voice-command design and implementation status |
-| [`docs/22-setup-advisor.md`](docs/22-setup-advisor.md) | Setup advisor proposal: parameter effects, parc fermé matrix, balance signals, rule tables, learning loop |
-| [`docs/23-synthetic-recordings.md`](docs/23-synthetic-recordings.md) | Spike: synthetic recordings from real sessions as rule-learning scenarios |
-| [`docs/24-scenario-bench.md`](docs/24-scenario-bench.md) | `pitwall bench`: replay scenarios, score the calls, compare with a baseline |
-| [`docs/26-driver-rating.md`](docs/26-driver-rating.md) | Driver rating from 0 to 1: components and where it appears |
+| [`docs/22-setup-advisor.md`](docs/22-setup-advisor.md) | Setup advisor proposal covering parameter effects, parc fermé matrix, balance signals, rule tables, and learning loop |
+| [`docs/23-synthetic-recordings.md`](docs/23-synthetic-recordings.md) | Synthetic recordings from real sessions as rule-learning scenarios |
+| [`docs/24-scenario-bench.md`](docs/24-scenario-bench.md) | Replay scenarios with `pitwall bench`, score calls, and compare with a baseline |
+| [`docs/26-driver-rating.md`](docs/26-driver-rating.md) | Driver rating from 0 to 1, its components, and where it appears |
 
 **Decisions and reference**
 
 | Document | Contents |
 |---|---|
-| [`docs/adr/`](docs/adr/README.md) | Architecture decision records: what live sessions taught us |
-| [`docs/05-roadmap.md`](docs/05-roadmap.md) | Next work and later options; the finished M0–M4 plan as history |
+| [`docs/adr/`](docs/adr/README.md) | Architecture decision records from live sessions |
+| [`docs/05-roadmap.md`](docs/05-roadmap.md) | Next work, later options, and the M0 to M4 plan history |
 | [`docs/reference/f1-26-udp-notes.md`](docs/reference/f1-26-udp-notes.md) | Verified format-2026 packet facts |
-| [`docs/research/`](docs/research/) | Research notes: lift and coast, penalty escalation, race end and formation lap, safety-car restart, team orders, track limits, weather crossover |
+| [`docs/research/`](docs/research/) | Research notes on lift and coast, penalty escalation, race end, formation lap, safety-car restarts, team orders, track limits, and weather crossover |
 | [`docs/versioning.md`](docs/versioning.md) | Semantic Versioning, PR title rules and the release workflow |
 
 ## Licence
 
-GPLv3 — see [`LICENSE`](LICENSE).
+GPLv3. See [`LICENSE`](LICENSE).
 
 ## Acknowledgements
 
-I develop this repo with [Devin](https://devin.ai), the AI software engineer from the Cognition team.
+I develop this repo with [Devin](https://devin.ai) from the Cognition team and [Google Antigravity](https://antigravity.google). These tools helped me realise my vision. What a great year to live in.
 
 ## Disclaimer
 

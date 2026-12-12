@@ -21,11 +21,11 @@ def _ids(calls: list[Call]) -> set[str]:
 
 
 SCENARIOS = {
-    "base": RaceSpec(laps=8),
+    "base": RaceSpec(laps=5),
     "deg": RaceSpec(laps=10, deg_ms=600, wear_pct_per_lap=8),
     "sc": RaceSpec(laps=10, sc_laps=(5, 6), wear_pct_per_lap=10),
     "penalty": RaceSpec(laps=6, penalty_lap=3),
-    "blue": RaceSpec(laps=6, blue_flag_lap=3),
+    "blue": RaceSpec(laps=10, blue_flag_lap=3),
     "rain": RaceSpec(laps=8, rain_lap=3),
     "hot": RaceSpec(laps=6, hot_tyres_lap=3),
     "rival_pit": RaceSpec(laps=10, rival_pit_lap=5),

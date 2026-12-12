@@ -1614,3 +1614,143 @@ def test_drs_fault_urgency_tracks_priority() -> None:
     drs_fault = next(rule for rule in settings.rules if rule.id == "drs_fault")
     assert drs_fault.urgency_class(1) == "safety"
     assert drs_fault.urgency_class(2) == "tactical"
+
+
+def test_suppressed_superseder_leaves_queued_p1_intact() -> None:
+    d, _, _ = _dispatcher(min_gap_s=0.0, calls_per_lap=10)
+    d.submit([_cand("old", priority=1, urgency="execution")], make_snapshot(0.0))
+    d.policy = PolicySettings(quiet=True)
+    d.submit(
+        [_cand("new", priority=2, urgency="tactical", supersedes=["old"])],
+        make_snapshot(0.1),
+    )
+    assert [q.call.rule_id for q in d._queue] == ["old"]
+
+
+def test_later_rival_rejection_does_not_drop_earlier_rivals() -> None:
+    d, _, _ = _dispatcher(min_gap_s=0.0, calls_per_lap=10)
+    d.submit(
+        [
+            _cand("a", priority=2, conflict_group="g1"),
+            _cand("b", priority=1, urgency="safety"),
+        ],
+        make_snapshot(0.0),
+    )
+    d.submit(
+        [_cand("c", priority=2, conflict_group="g1", supersedes=["b"])],
+        make_snapshot(0.1),
+    )
+    # c supersedes b, wait - let b reverse-supersede c so c is rejected after seeing a
+    d2, _, _ = _dispatcher(min_gap_s=0.0, calls_per_lap=10)
+    d2.submit(
+        [
+            _cand("a", priority=2, conflict_group="g1"),
+            _cand("blocker", priority=1, urgency="safety", supersedes=["c"]),
+        ],
+        make_snapshot(0.0),
+    )
+    d2.submit([_cand("c", priority=2, conflict_group="g1")], make_snapshot(0.1))
+    assert {q.call.rule_id for q in d2._queue} == {"a", "blocker"}
+
+
+def test_atomic_submit_releases_planned_drop_cooldown_and_budget() -> None:
+    d, _, _ = _dispatcher(min_gap_s=0.0, calls_per_lap=1)
+    d.submit(
+        [_cand("box_now", priority=1, urgency="execution", cooldown_s=45, cooldown_group="pit")],
+        make_snapshot(0.0),
+    )
+    d.submit(
+        [
+            _cand(
+                "sc_escalated_box",
+                priority=1,
+                urgency="execution",
+                cooldown_s=45,
+                cooldown_group="pit",
+                supersedes=["box_now"],
+            )
+        ],
+        make_snapshot(0.1),
+    )
+    assert [q.call.rule_id for q in d._queue] == ["sc_escalated_box"]
+
+    d2, _, _ = _dispatcher(min_gap_s=0.0, calls_per_lap=1)
+    d2.submit(
+        [_cand("resolvee", priority=2, resolved_by=["resolver"])],
+        make_snapshot(0.0),
+    )
+    d2.submit([_cand("resolver", priority=2)], make_snapshot(0.1))
+    assert [q.call.rule_id for q in d2._queue] == ["resolver"]
+
+
+def test_stale_queued_resolver_does_not_suppress_fresh_call() -> None:
+    d, _, _ = _dispatcher(min_gap_s=0.0, calls_per_lap=10)
+    stale_cand = _cand("box_now", priority=1, urgency="execution")
+    stale_cand.still_true = lambda s: s.lap_num == 1
+    d.submit([stale_cand], make_snapshot(0.0, lap_num=1))
+    d.submit(
+        [_cand("sc_stay_out", priority=1, urgency="execution", resolved_by=["box_now"])],
+        make_snapshot(0.1, lap_num=2),
+    )
+    assert "sc_stay_out" in {q.call.rule_id for q in d._queue}
+
+
+def test_spoken_this_lap_survives_more_than_16_calls() -> None:
+    d, _, _ = _dispatcher(min_gap_s=0.0, calls_per_lap=30)
+    d.submit([_cand("box_now", priority=1, urgency="execution")], make_snapshot(0.0, lap_num=3))
+    assert [c.rule_id for c in d.drain(0.0)] == ["box_now"]
+    for i in range(18):
+        d.submit([_cand(f"info_{i}", priority=2)], make_snapshot(1.0 + i, lap_num=3))
+        d.drain(1.0 + i)
+    assert d.spoken_this_lap(3, {"box_now"}) is True
+
+
+def test_suppress_when_revalidated_on_drain_and_current_keeps_when() -> None:
+    engine = RuleEngine(
+        [
+            RuleDefModel(
+                id="battle_attack",
+                sessions=["race"],
+                priority=2,
+                when="phase == 'racing' and gap_ahead_s < 1.0",
+                suppress_when={"hazard": "yellow_here"},
+                conflict_group="cg",
+                say=["Attack"],
+            )
+        ],
+        thresholds={},
+        mode={},
+    )
+    snap_ok = make_snapshot(
+        0.0,
+        session_kind="race",
+        session_type=15,
+        phase="racing",
+        gap_ahead_s=0.5,
+        yellow_here=False,
+    )
+    cand = engine.evaluate(snap_ok).candidates[0]
+    assert cand.still_true is not None and cand.current is not None
+    assert cand.still_true(snap_ok) is True
+    assert cand.current(snap_ok) is True
+    # current still checks `when` even though suppress_when created still_true
+    assert (
+        cand.current(
+            make_snapshot(
+                0.1,
+                session_kind="race",
+                session_type=15,
+                phase="racing",
+                gap_ahead_s=2.0,
+                yellow_here=False,
+            )
+        )
+        is False
+    )
+
+    d, _, _ = _dispatcher(min_gap_s=0.0, calls_per_lap=10)
+    d.submit([cand], snap_ok)
+    d.latest_snapshot = make_snapshot(
+        0.2, session_kind="race", session_type=15, phase="racing", gap_ahead_s=0.5, yellow_here=True
+    )
+    assert d.drain(0.2) == []

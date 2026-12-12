@@ -219,7 +219,7 @@ class RuleEngine:
         d = rule.defn
         frozen = {name: data.get(name) for name in d.unchanged}
         still_true = None
-        if rule._still_true is not None or frozen:
+        if rule._still_true is not None or frozen or rule._suppress_when:
 
             def still_true(
                 s: Snapshot,
@@ -230,15 +230,30 @@ class RuleEngine:
                 for name, was in f.items():
                     if getattr(s, name, None) != was:
                         return False
+                if r._suppress_when:
+                    ns = make_namespace(s, **k)
+                    if r.suppression_reason(ns) is not None:
+                        return False
+                    if r._still_true is not None:
+                        return bool(r._still_true(ns))
+                    return True
                 return r.still_true(s, k) if r._still_true is not None else True
 
         current = None
         if d.conflict_group or d.supersedes or d.rotate_with:
-            if still_true is not None:
+            if rule._still_true is not None:
                 current = still_true
             else:
 
-                def current(s: Snapshot, r: Rule = rule, k: dict[str, Any] = ns_kwargs) -> bool:
+                def current(
+                    s: Snapshot,
+                    r: Rule = rule,
+                    k: dict[str, Any] = ns_kwargs,
+                    f: dict[str, Any] = frozen,
+                ) -> bool:
+                    for name, was in f.items():
+                        if getattr(s, name, None) != was:
+                            return False
                     return r.holds(s, k)
 
         return still_true, current, frozen

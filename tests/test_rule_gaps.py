@@ -63,11 +63,6 @@ def _fires(rule_id: str, **fields: object) -> bool:
             RACE | {"active_plan": "one_stop", "on_plan": False, "plan_off_s": TH["plan_off_s"]},
             {"plan_off_s": TH["plan_off_s"] - 0.1},
         ),
-        (
-            "plan_target_lap",
-            RACE | {"plan_stops_left": 1, "plan_target_lap": 6},
-            {"plan_target_lap": 7},
-        ),
         ("setup_on_throttle", RACE | {"setup_call_param": "on_throttle"}, {"setup_call_param": ""}),
         ("setup_stop_wing", RACE | {"setup_stop_wing_to": 5.0}, {"setup_stop_wing_to": 0.0}),
         ("off_track_recovered", RACE | {"off_track_recovered": True}, {"phase": "sc"}),

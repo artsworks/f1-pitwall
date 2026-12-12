@@ -49,7 +49,6 @@ menu:
         - plan_switch
         - plan_switch_no_stop
         - plan_window_open
-        - plan_target_lap
         - box_now
         - box_in_n
         - overcut_stay_out
