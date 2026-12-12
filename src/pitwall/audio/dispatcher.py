@@ -197,7 +197,7 @@ class Dispatcher:
         """True when a call from `rule_ids` already spoke on `lap`. The pit
         planner uses it for cancel-before-commit: a reversal only earns a
         cancel line when the driver actually heard the stop (docs/27)."""
-        return bool(self._spoken_rules_by_lap.get(lap, set()).intersection(rule_ids))
+        return any(rule_id in rule_ids for rule_id in self._spoken_rules_by_lap.get(lap, ()))
 
     def _note_predicate_error(self, rule_id: str, site: str, exc: Exception) -> None:
         key = (rule_id, site)
@@ -298,16 +298,16 @@ class Dispatcher:
                 _plan_drop(stale_coalesce, "revalidation")
             elif self._coalesce(call, cand, snapshot, now):
                 continue
-            for queued in self._escalated_drops(call, planned_ids):
-                _plan_drop(queued, "superseded_escalation")
+            for dropped_call in self._escalated_drops(call, planned_ids):
+                _plan_drop(dropped_call, "superseded_escalation")
             conflict, conflict_drops = self._plan_conflict(call, snapshot, now, planned_ids)
             if conflict is not None:
                 self._log(cand, snapshot, now, "suppressed", conflict, call.id)
                 continue
             for rival, reason in conflict_drops:
                 _plan_drop(rival, reason)
-            for queued in self._resolved_by_drops(call, planned_ids):
-                _plan_drop(queued, "resolved")
+            for dropped_call in self._resolved_by_drops(call, planned_ids):
+                _plan_drop(dropped_call, "resolved")
             suppressed, not_before, next_state = self._eval_suppression(
                 cand, snapshot, now, allowed_p, planned_drops
             )
