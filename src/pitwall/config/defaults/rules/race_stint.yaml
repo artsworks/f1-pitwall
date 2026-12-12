@@ -4,8 +4,10 @@ rules:
     priority: 3
     brief: "{laps_of_pace:.0f} laps in the tyres"
     when: "phase == 'racing' and sector == 1 and laps_of_pace >= 1 and laps_of_pace < laps_remaining and laps_of_pace < th.tyre_life_speak_laps and lap_num % mode.rival_info_every_n_laps == 0"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "sector != 1"
     cooldown_s: 60
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [lap_data, car_damage]
     say:
       - "About {laps_of_pace:.0f} laps left in the tyres"
@@ -26,8 +28,10 @@ rules:
     priority: 2
     urgency: tactical
     when: "overheat and tyre_compound not in (7, 8)"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "not overheat"
     cooldown_s: 90
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_telemetry]
     say:
       - "Tyres are running hot. Ease the slides"
@@ -50,8 +54,10 @@ rules:
     sessions: [race]
     priority: 2
     when: "overheat and tyre_compound in (7, 8)"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "not overheat"
     cooldown_s: 90
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_telemetry]
     say:
       - "Tyres cooking. Find wet patches on the straights"
@@ -66,6 +72,8 @@ rules:
     when: "phase in ('racing', 'sc', 'vsc') and tyre_switch_to != '' and laps_remaining > 1"
     clear_when: "tyre_switch_to == ''"
     cooldown_s: 60
+    supersedes: [rain_follow_field]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic]
     requires: [lap_data]
     say:
       - "Box, box. {tyre_switch_to}. The field's quicker on them"
@@ -83,6 +91,7 @@ rules:
     clear_when: "tyre_switch_to != 'slicks' or pit_exit_clean"
     cooldown_s: 60
     supersedes: [tyre_switch]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now]
     requires: [lap_data]
     say:
       - "Box for slicks. Traffic at the exit, careful on cold tyres"
@@ -108,8 +117,10 @@ rules:
     priority: 2
     urgency: tactical
     when: "blister_max_pct >= th.blister_warn_pct"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "blister_max_pct < th.blister_warn_pct - th.blister_hysteresis_pct"
     cooldown_s: 120
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_damage]
     say:
       - "Blistering at {blister_max_pct} percent. Manage the tyres"
@@ -228,9 +239,11 @@ rules:
     min_lap: 4  # grades the lap before; laps 1-2 spend the launch charge
     priority: 2
     when: "phase == 'racing' and energy_prev_lap_mode == 'over' and sector == 0 and laps_remaining > 1"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "sector != 0"
     cooldown_s: 120
     cooldown_group: energy
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_status]
     say:
       - "Energy {energy_prev_lap_delta_mj:+.1f} MJ over last lap. Harvest more"

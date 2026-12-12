@@ -81,11 +81,13 @@ rules:
     urgency: tactical
     outcome_score: "1 - battle_pass_prob * 2 if laps_remaining > th.battle_patience_laps else -99"
     when: "phase == 'racing' and sector == 1 and mode.battle_conserve_calls and battle_mode == 'attacking' and battle_attack_pass_prob < th.battle_attack_prob_min and battle_mode_laps >= th.battle_patience_laps and laps_remaining > th.battle_patience_laps"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "sector != 1"
     still_true: "mode.battle_conserve_calls and battle_mode == 'attacking' and battle_attack_pass_prob < th.battle_attack_prob_min"
     cooldown_s: 180
     cooldown_group: battle_ahead
     conflict_group: battle_call
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [lap_data]
     say:
       - "Hard to pass. Stay with {rival_ahead_name}, save tyres"
@@ -196,8 +198,10 @@ rules:
     priority: 3
     urgency: tactical
     when: "phase == 'racing' and mode.battle_conserve_calls and battle_mode == 'managing' and sector == 2 and battle_mode_laps >= th.battle_manage_every_laps and lap_num % th.battle_manage_every_laps == 0"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     still_true: "phase == 'racing' and mode.battle_conserve_calls"
     cooldown_s: 240
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [lap_data]
     say:
       - "Gaps stable. Manage tyres"

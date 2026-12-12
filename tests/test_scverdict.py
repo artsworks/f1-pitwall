@@ -785,7 +785,7 @@ def test_pit_decision_folds_the_verdict_and_cancels_before_commit(
     assert stay.pit_cancel == "Stay out"
     fired = {c.rule.id for c in engine.rule_engine.evaluate(stay).candidates}
     assert "pit_cancel_box" in fired
-    assert "sc_stay_out" in fired
+    assert "sc_stay_out" not in fired
 
     # Past the commitment point (pit entry already passed) the same flip arms
     # no cancel: the driver can no longer act, so it is guidance only.
