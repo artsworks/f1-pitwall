@@ -89,6 +89,8 @@ def _energy_engine(total_laps: int = 8, *, energy_over_tolerance_j: int = 400_00
                         "ers_deployed_this_lap": deployed,
                         "ers_harvested_this_lap_mguk": harvested_mguk,
                         "ers_harvested_this_lap_mguh": harvested_mguh,
+                        "fuel_in_tank": 20.0,
+                        "fuel_remaining_laps": 2.0,
                     }
                 }
             },
@@ -96,6 +98,7 @@ def _energy_engine(total_laps: int = 8, *, energy_over_tolerance_j: int = 400_00
             packet_time=packet_time,
         )
 
+    status(0.0, 3_000_000.0, 0.0, 0.0, frame=1)
     send(
         0.0,
         PacketId.SESSION,

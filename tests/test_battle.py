@@ -426,6 +426,7 @@ def battle_runs(tmp_path_factory: pytest.TempPathFactory):
     let_by_spec = RaceSpec(
         laps=12,
         base_ms=12_000,
+        compound=7,
         gap_behind_s=0.9,
         gap_behind_from_lap=(4, 0.5),
         extra={"car_status": {"cars": {0: {"tyres_age_laps": 10}, 2: {"tyres_age_laps": 2}}}},

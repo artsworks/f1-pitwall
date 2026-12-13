@@ -236,3 +236,61 @@ def test_fuel_short_is_silent_on_laps_one_and_two(lap, fires):
     )
     call = _call(_rules("fuel_short"), snapshot, "fuel_short")
     assert (call is not None) is fires
+
+
+def test_brake_temp_critical_replay_and_bypass():
+    from pitwall.audio.dispatcher import Dispatcher
+
+    rules = _rules("brake_temp_critical")
+    crit = _replay_snapshot({"brakes_temperature": (700, 800, 1150, 900)}, {})
+    assert _call(rules, crit, "brake_temp_critical") is not None
+    assert (
+        _call(
+            rules,
+            _replay_snapshot({"brakes_temperature": (700, 800, 1100, 900)}, {}),
+            "brake_temp_critical",
+        )
+        is None
+    )
+    assert (
+        _call(
+            rules,
+            _replay_snapshot({"brakes_temperature": (700, 800, 1049, 900)}, {}),
+            "brake_temp_critical",
+        )
+        is None
+    )
+    assert _call(rules, crit, "brake_temp_critical") is not None
+
+    for session_type in (1, 5):
+        non_race = _replay_snapshot(
+            {"brakes_temperature": (700, 800, 1150, 900)}, {}, session_type=session_type
+        )
+        assert _call(_rules("brake_temp_critical"), non_race, "brake_temp_critical") is None
+        for warn_id, telem in (
+            ("engine_temp_high", {"engine_temperature": 128}),
+            ("brake_temp_high", {"brakes_temperature": (700, 800, 1050, 900)}),
+        ):
+            snap = replace(
+                _replay_snapshot(telem, {}, session_type=session_type),
+                battle_mode="defending",
+                laps_remaining=2,
+            )
+            assert _call(_rules(warn_id), snap, warn_id) is not None
+
+    store = ConfigStore(isolated=True).current()
+    clock = VirtualClock(10.0)
+    disp = Dispatcher(store.policy.model_copy(update={"quiet": True}), clock)
+    pair = _rules("brake_temp_high", "brake_temp_critical")
+    warn_snap = replace(
+        _replay_snapshot({"brakes_temperature": (700, 800, 1050, 900)}, {}),
+        now=10.0,
+        battle_mode="free_air",
+    )
+    disp.submit(pair.evaluate(warn_snap).candidates, warn_snap)
+    # quiet=True suppresses P2 brake_temp_high; defending + 1150 still emits P1 brake_temp_critical
+    assert disp.drain(10.0) == []
+    clock.advance(5.0)
+    crit_snap = replace(crit, now=15.0, battle_mode="defending")
+    disp.submit(pair.evaluate(crit_snap).candidates, crit_snap)
+    assert [d.rule_id for d in disp.drain(15.0)] == ["brake_temp_critical"]
