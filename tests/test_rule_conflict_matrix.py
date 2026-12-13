@@ -452,3 +452,200 @@ def test_phase3_hazard_drain_pace_save_and_defend_unmute() -> None:
         _ages={"lap_data": 0.1},
     )
     assert "battle_defend" in {c.rule.id for c in engine.evaluate(stay_snap).candidates}
+
+
+_PHASE4_WEAR_RULES = (
+    "wear_front_left",
+    "wear_front_right",
+    "wear_rear_left",
+    "wear_rear_right",
+    "wear_fronts",
+    "wear_rears",
+)
+
+
+@pytest.mark.parametrize(
+    ("higher", "lower"),
+    [
+        *(
+            ("tyre_blister", target)
+            for target in ("tyre_overheat", "tyre_overheat_wet", *_PHASE4_WEAR_RULES, "tyre_life")
+        ),
+        *(
+            (heat_id, target)
+            for heat_id in ("tyre_overheat", "tyre_overheat_wet")
+            for target in (*_PHASE4_WEAR_RULES, "tyre_life")
+        ),
+    ],
+)
+def test_phase4_tyre_health_supersedes(higher: str, lower: str) -> None:
+    rules, _ = _rules_by_id()
+    assert lower in rules[higher].supersedes
+
+
+def test_phase4_tyre_health_and_setup_invariants() -> None:
+    rules, _ = _rules_by_id()
+    higher_heat = {"tyre_blister", "tyre_overheat", "tyre_overheat_wet"}
+    for heat_id in ("tyre_overheat", "tyre_overheat_wet"):
+        assert "tyre_blister" in rules[heat_id].resolved_by
+    for wear_id in _PHASE4_WEAR_RULES:
+        assert higher_heat <= set(rules[wear_id].resolved_by)
+        assert "tyre_health_higher" not in rules[wear_id].suppress_when
+        assert "tyre_life" not in rules[wear_id].supersedes
+        assert "tyre_life" not in rules[wear_id].resolved_by
+        assert wear_id not in rules["tyre_life"].resolved_by
+        assert wear_id not in rules["tyre_life"].supersedes
+    assert higher_heat <= set(rules["tyre_life"].resolved_by)
+    assert "tyre_health_higher" in rules["tyre_life"].suppress_when
+    for r_id in ("tyre_blister", "tyre_overheat", "tyre_overheat_wet"):
+        if rules["tyre_life"].cooldown_group:
+            assert rules["tyre_life"].cooldown_group != rules[r_id].cooldown_group
+    for lockup_id in ("lockup_rear", "lockup_front_same_spot"):
+        assert lockup_id not in rules["setup_bias"].supersedes
+        if rules["setup_bias"].cooldown_group:
+            assert rules["setup_bias"].cooldown_group != rules[lockup_id].cooldown_group
+
+
+@pytest.mark.parametrize(
+    (
+        "session_kind",
+        "session_type",
+        "lockup",
+        "spot_laps",
+        "bias_recent",
+        "call_param",
+        "want_bias",
+    ),
+    [
+        ("race", 15, "rear", 0, True, "", False),
+        ("race", 15, "rear", 0, False, "brake_bias", False),
+        ("race", 15, "rear", 0, False, "", True),
+        ("race", 15, "front", 3, True, "", False),
+        ("race", 15, "front", 1, True, "", False),
+        ("practice", 1, "rear", 0, True, "", True),
+        ("qualifying", 5, "front", 3, True, "", True),
+    ],
+)
+def test_phase4_brake_bias_single_voice(
+    session_kind: str,
+    session_type: int,
+    lockup: str,
+    spot_laps: int,
+    bias_recent: bool,
+    call_param: str,
+    want_bias: bool,
+) -> None:
+    _, settings = _rules_by_id()
+    eng = RuleEngine(
+        settings.rules, thresholds=settings.thresholds, mode=settings.resolved_mindset()
+    )
+    snap = make_snapshot(
+        10.0,
+        session_kind=session_kind,
+        session_type=session_type,
+        phase="racing",
+        lockup=lockup,
+        lockup_wheel="rear right" if lockup == "rear" else "front left",
+        lockup_spot_laps=spot_laps,
+        front_brake_bias=54,
+        setup_bias_recent=bias_recent,
+        setup_call_param=call_param,
+        _ages={"motion_ex": 0.1},
+    )
+    rule_id = "lockup_rear" if lockup == "rear" else "lockup_front_same_spot"
+    if spot_laps >= 3:
+        for t in (10.0, 200.0, 400.0):
+            eng.evaluate(
+                make_snapshot(
+                    t,
+                    session_kind=session_kind,
+                    session_type=session_type,
+                    phase="racing",
+                    lockup=lockup,
+                    lockup_wheel="front left",
+                    lockup_spot_laps=spot_laps,
+                    front_brake_bias=54,
+                    setup_bias_recent=bias_recent,
+                    setup_call_param=call_param,
+                    _ages={"motion_ex": 0.1},
+                )
+            )
+            eng.evaluate(
+                make_snapshot(
+                    t + 1.0,
+                    session_kind=session_kind,
+                    session_type=session_type,
+                    phase="racing",
+                    lockup="",
+                    _ages={"motion_ex": 0.1},
+                )
+            )
+        snap = make_snapshot(
+            600.0,
+            session_kind=session_kind,
+            session_type=session_type,
+            phase="racing",
+            lockup=lockup,
+            lockup_wheel="front left",
+            lockup_spot_laps=spot_laps,
+            front_brake_bias=54,
+            setup_bias_recent=bias_recent,
+            setup_call_param=call_param,
+            _ages={"motion_ex": 0.1},
+        )
+    calls = {c.rule.id: c.text for c in eng.evaluate(snap).candidates}
+    assert rule_id in calls
+    assert ("bias" in calls[rule_id].lower()) is want_bias
+
+
+def test_phase4_setup_bias_recent_window_and_tyre_life_suppress() -> None:
+    from pitwall.setup.advisor import SetupAdvisor
+    from pitwall.state.session import SessionState
+
+    state = SessionState()
+    advisor = SetupAdvisor(state, {})
+    advisor.call_last_lap["brake_bias"] = 4
+    for lap, expected in ((4, True), (5, True), (6, False)):
+        state.lap_num = lap
+        assert advisor.snapshot_fields()["setup_bias_recent"] is expected
+    advisor.reset(1)
+    assert advisor.snapshot_fields()["setup_bias_recent"] is False
+
+    _, settings = _rules_by_id()
+    eng = RuleEngine(
+        settings.rules, thresholds=settings.thresholds, mode=settings.resolved_mindset()
+    )
+    life_base = dict(
+        session_kind="race",
+        phase="racing",
+        sector=1,
+        lap_num=6,
+        laps_remaining=10,
+        laps_of_pace=4.0,
+        _ages={"lap_data": 0.1, "car_damage": 0.1, "car_telemetry": 0.1},
+    )
+    assert "tyre_life" not in {
+        c.rule.id
+        for c in eng.evaluate(make_snapshot(10.0, **{**life_base, "overheat": True})).candidates
+    }
+    assert "tyre_life" not in {
+        c.rule.id
+        for c in eng.evaluate(
+            make_snapshot(
+                20.0, **{**life_base, "blister_max_pct": settings.thresholds["blister_warn_pct"]}
+            )
+        ).candidates
+    }
+    practice_wear = eng.evaluate(
+        make_snapshot(
+            30.0,
+            session_kind="practice",
+            session_type=1,
+            phase="racing",
+            overheat=True,
+            wear_hot_corner="front left",
+            laps_remaining=5,
+            _ages={"car_damage": 0.1, "lap_data": 0.1},
+        )
+    )
+    assert "wear_front_left" in {c.rule.id for c in practice_wear.candidates}
