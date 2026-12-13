@@ -5,6 +5,8 @@ thresholds:
   engine_temp_clear_c: 123
   brake_temp_warn_c: 1000
   brake_temp_clear_c: 900
+  brake_temp_critical_c: 1150
+  brake_temp_critical_clear_c: 1050
   pu_dirty_air_gap_s: 1.0
   pu_wear_warn_pct: 60
   pu_wear_clear_pct: 55

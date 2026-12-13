@@ -680,7 +680,7 @@ All `sessions: [race]`, hysteresis via `clear_when`, per-lap budget via `mode.ca
 (dispatcher `budget_override` follows the mindset), predictions in `inputs` because rules
 reference the `pit_plan_*`/`predicted_lap_ms`/`laps_of_pace` fields in `when`/`say`.
 
-`pace_check` compares the last lap with its latched prediction. It waits until the degradation fit for the stint is settled (`deg_fit_source == 'fit'`). It stays silent in battles and within `pace_check_min_delta_s`. If the completed lap was mostly within `traffic_gap_s` of the car ahead, a slow call waits for `pace_check_dirty_air_laps` slow laps in a row.
+`pace_check` compares the last lap with its latched prediction. It waits until the degradation fit for the stint is settled (`deg_fit_source == 'fit'`). It stays silent in battles and within `pace_check_min_delta_s`, and suppresses slow-pace calls while `fuel_saving_active`, `overheat`, or warning-level engine/brake temps are active. If the completed lap was mostly within `traffic_gap_s` of the car ahead, a slow call waits for `pace_check_dirty_air_laps` slow laps in a row.
 
 | id | P | when (sketch) |
 | --- | --- | --- |
@@ -692,6 +692,7 @@ reference the `pit_plan_*`/`predicted_lap_ms`/`laps_of_pace` fields in `when`/`s
 | `tyre_life` | 3 | every `mode.rival_info_every_n_laps` laps: "these tyres have about {laps_of_pace:.0f} laps of pace" |
 | `tyre_overheat` / `tyre_graining` | 2 | `overheat` / `graining` with cooldown 90 |
 | `tyre_blister` | 2 | `blister_max_pct >= th.blister_warn_pct` |
+| `brake_temp_critical` | 1 | race-only safety (`shared.yaml`): `brake_temp_max_c >= th.brake_temp_critical_c`, never muted by `fight_over_save` |
 | `fuel_short` | 1 | `fuel_saving_active and fuel_margin_laps < -mode.lift_coast_trigger_laps`; the intervention latch owns the clear |
 | `fuel_marginal` | 2 | `fuel_margin_laps < mode.fuel_margin_laps` |
 | `fuel_spare` | 3 | `fuel_margin_laps > th.fuel_spare_laps` once per N laps; suppressed while saving |

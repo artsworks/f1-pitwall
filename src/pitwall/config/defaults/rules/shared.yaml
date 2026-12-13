@@ -63,7 +63,7 @@ rules:
     still_true: "phase in ('racing', 'sc', 'vsc') and max(damage.front_left_wing, damage.front_right_wing) >= th.front_wing_lost_pct and laps_remaining > th.pit_min_laps_left"
     cooldown_s: 60
     conflict_group: front_wing_lost
-    supersedes: [weather_box_now]
+    supersedes: [weather_box_now, battle_attack, battle_defend, battle_let_by, overtake_mode, overtake_earned]
     requires: [car_damage, lap_data]
     say:
       - "Front wing's gone. Box, box, new nose"
@@ -82,7 +82,7 @@ rules:
     still_true: "phase in ('racing', 'sc', 'vsc') and max(damage.front_left_wing, damage.front_right_wing) >= th.front_wing_lost_pct and laps_remaining <= th.pit_min_laps_left"
     cooldown_s: 60
     conflict_group: front_wing_lost
-    supersedes: [weather_box_now]
+    supersedes: [weather_box_now, battle_attack, battle_defend, battle_let_by, overtake_mode, overtake_earned]
     requires: [car_damage, lap_data]
     say:
       - "Wing's gone, too late to stop. Nurse it home"
@@ -97,7 +97,7 @@ rules:
     clear_when: "puncture_corner == ''"
     still_true: "puncture_corner != ''"
     cooldown_s: 60
-    supersedes: [weather_box_now]
+    supersedes: [weather_box_now, battle_attack, battle_defend, battle_let_by, overtake_mode, overtake_earned]
     contradicts: [battle_attack]
     requires: [car_damage]
     say:
@@ -160,6 +160,7 @@ rules:
     sessions: [practice, qualifying, race]
     priority: 2
     when: "phase != 'garage' and engine_temp_c >= th.engine_temp_warn_c"
+    suppress_when: {fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "engine_temp_c < th.engine_temp_clear_c"
     still_true: "phase != 'garage' and engine_temp_c >= th.engine_temp_clear_c"
     cooldown_s: 180
@@ -186,9 +187,11 @@ rules:
     sessions: [practice, qualifying, race]
     priority: 2
     when: "phase != 'garage' and brake_temp_max_c >= th.brake_temp_warn_c"
+    suppress_when: {fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "brake_temp_max_c < th.brake_temp_clear_c"
     still_true: "phase != 'garage' and brake_temp_max_c >= th.brake_temp_clear_c"
     cooldown_s: 180
+    resolved_by: [brake_temp_critical]
     requires: [car_telemetry, lap_data]
     say:
       - "{brake_temp_corner} brake {brake_temp_max_c:.0f} degrees. Lift earlier, cool them"
@@ -208,6 +211,21 @@ rules:
           - "{brake_temp_corner} brake {brake_temp_max_c:.0f} degrees, gap {gap_ahead_s:.1f}. Find clean air"
           - "{brake_temp_corner} brake hot at {brake_temp_max_c:.0f} degrees, {gap_ahead_s:.1f} behind. Drop back to cool"
           - "{brake_temp_corner} brake {brake_temp_max_c:.0f} degrees, {gap_ahead_s:.1f} to the car ahead. Get clean air"
+  - id: brake_temp_critical
+    sessions: [race]
+    priority: 1
+    urgency: safety
+    when: "phase != 'garage' and brake_temp_max_c >= th.brake_temp_critical_c"
+    clear_when: "brake_temp_max_c < th.brake_temp_critical_clear_c"
+    still_true: "phase != 'garage' and brake_temp_max_c >= th.brake_temp_critical_clear_c"
+    cooldown_s: 45
+    supersedes: [brake_temp_high]
+    requires: [car_telemetry, lap_data]
+    say:
+      - "{brake_temp_corner} brake critical, {brake_temp_max_c:.0f} degrees. Lift and coast now"
+      - "Critical brake temp, {brake_temp_corner} at {brake_temp_max_c:.0f} degrees. Cool them now"
+      - "{brake_temp_corner} brake at {brake_temp_max_c:.0f} degrees, critical. Lift earlier"
+      - "Brake temps critical, {brake_temp_corner} {brake_temp_max_c:.0f} degrees. Lift and coast"
   - id: pu_wear_high
     sessions: [race]
     priority: 2
@@ -279,6 +297,7 @@ rules:
     when: "yellow_ahead_m <= th.yellow_warn_ahead_m"
     clear_when: "yellow_ahead_m > th.yellow_warn_ahead_m + 300"
     still_true: "yellow_ahead_m <= th.yellow_warn_ahead_m or yellow_here"
+    supersedes: [battle_attack, overtake_mode, overtake_earned]
     requires: [session, lap_data]
     say:
       - "Yellow ahead, sector {yellow_ahead_sector}, {yellow_ahead_m:.0f} metres. No overtaking."

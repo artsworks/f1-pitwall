@@ -28,7 +28,7 @@ rules:
     priority: 2
     urgency: tactical
     when: "overheat and tyre_compound not in (7, 8)"
-    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "not overheat"
     cooldown_s: 90
     resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
@@ -54,7 +54,7 @@ rules:
     sessions: [race]
     priority: 2
     when: "overheat and tyre_compound in (7, 8)"
-    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "not overheat"
     cooldown_s: 90
     resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
@@ -117,7 +117,7 @@ rules:
     priority: 2
     urgency: tactical
     when: "blister_max_pct >= th.blister_warn_pct"
-    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "blister_max_pct < th.blister_warn_pct - th.blister_hysteresis_pct"
     cooldown_s: 120
     resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
@@ -239,7 +239,7 @@ rules:
     min_lap: 4  # grades the lap before; laps 1-2 spend the launch charge
     priority: 2
     when: "phase == 'racing' and energy_prev_lap_mode == 'over' and sector == 0 and laps_remaining > 1"
-    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "sector != 0"
     cooldown_s: 120
     cooldown_group: energy
@@ -258,6 +258,7 @@ rules:
     priority: 3
     urgency: tactical
     when: "phase == 'racing' and energy_prev_lap_mode == 'under' and sector == 0"
+    suppress_when: {save_mode: "fuel_saving_active or overheat or engine_temp_c >= th.engine_temp_warn_c"}
     clear_when: "sector != 0"
     cooldown_s: 180
     cooldown_group: energy
@@ -314,7 +315,7 @@ rules:
     when: "phase == 'racing' and energy_mode == 'attack_ok' and overtake_active and aero_zone_ahead and gap_ahead_s <= mode.overtake_call_gap_s"
     clear_when: "gap_ahead_s > mode.overtake_call_gap_s + th.gap_hysteresis_s or not overtake_active"
     still_true: "overtake_active and energy_mode == 'attack_ok'"
-    suppress_when: {fuel_saving: "fuel_saving_active"}
+    suppress_when: {fuel_saving: "fuel_saving_active", hazard_gate: "yellow_here or yellow_ahead_m <= th.yellow_warn_ahead_m or blue_flag or puncture_corner != ''"}
     cooldown_s: 60
     conflict_group: overtake
     supersedes: [energy_over, energy_charge_for_battle, energy_burst]
@@ -333,7 +334,7 @@ rules:
     when: "phase == 'racing' and overtake_available and not overtake_active"
     clear_when: "not overtake_available or overtake_active"
     still_true: "overtake_available and not overtake_active"
-    suppress_when: {fuel_saving: "fuel_saving_active"}
+    suppress_when: {fuel_saving: "fuel_saving_active", hazard_gate: "yellow_here or yellow_ahead_m <= th.yellow_warn_ahead_m or blue_flag or puncture_corner != ''"}
     cooldown_s: 90
     conflict_group: overtake
     supersedes: [energy_over, energy_charge_for_battle, energy_burst]

@@ -198,7 +198,7 @@ _CASES = [
     ),
     (
         "energy_over",
-        RaceSpec(laps=8, base_ms=12_000, ers_deployed_j_per_lap=10_000_000.0),
+        RaceSpec(laps=10, base_ms=12_000, ers_deployed_j_per_lap=10_000_000.0),
     ),
     (
         "battle_manage",

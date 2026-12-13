@@ -48,11 +48,11 @@ rules:
     when: "phase == 'racing' and sector == 1 and battle_mode == 'attacking' and battle_attack_pass_prob >= th.battle_attack_prob_min"
     clear_when: "sector != 1"
     still_true: "battle_mode == 'attacking' and battle_attack_pass_prob >= th.battle_attack_prob_min"
-    suppress_when: {fuel_saving: "fuel_saving_active"}
+    suppress_when: {fuel_saving: "fuel_saving_active", hazard_gate: "yellow_here or yellow_ahead_m <= th.yellow_warn_ahead_m or blue_flag or puncture_corner != ''", in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     cooldown_s: 60
     cooldown_group: battle_ahead
     conflict_group: battle_call
-    resolved_by: [last_lap_attack]
+    resolved_by: [last_lap_attack, box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [lap_data]
     say:
       - "You're in range of {rival_ahead_name}. Hammer time"
@@ -86,7 +86,7 @@ rules:
     urgency: tactical
     outcome_score: "1 - battle_pass_prob * 2 if laps_remaining > th.battle_patience_laps else -99"
     when: "phase == 'racing' and sector == 1 and mode.battle_conserve_calls and battle_mode == 'attacking' and battle_attack_pass_prob < th.battle_attack_prob_min and battle_mode_laps >= th.battle_patience_laps and laps_remaining > th.battle_patience_laps"
-    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", overcut_push: "pit_plan in ('overcut', 'defend')"}
     clear_when: "sector != 1"
     still_true: "mode.battle_conserve_calls and battle_mode == 'attacking' and battle_attack_pass_prob < th.battle_attack_prob_min"
     cooldown_s: 180
@@ -112,6 +112,7 @@ rules:
     priority: 2
     urgency: tactical
     when: "phase == 'racing' and battle_mode == 'defending' and sector != 2 and not (((battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5) or (rival_behind_off_strategy and battle_closing_behind_s > 0)) and laps_remaining > th.battle_letby_min_laps)"
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "sector == 2 or battle_mode != 'defending'"
     still_true: "phase == 'racing'"
     cooldown_s: 60
@@ -161,12 +162,12 @@ rules:
     when: "phase == 'racing' and battle_mode == 'defending' and sector != 2 and ((battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5) or (rival_behind_off_strategy and battle_closing_behind_s > 0)) and laps_remaining > th.battle_letby_min_laps"
     clear_when: "sector == 2 or battle_mode != 'defending' or not (((battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5) or (rival_behind_off_strategy and battle_closing_behind_s > 0)) and laps_remaining > th.battle_letby_min_laps) or battle_behind_changed"
     still_true: "phase == 'racing' and battle_mode == 'defending' and ((battle_hold_prob < th.battle_letby_hold_max and battle_tyre_known_behind and battle_tyre_offset_behind <= -th.battle_letby_tyre_laps and battle_threat_laps <= laps_remaining * 0.5) or (rival_behind_off_strategy and battle_closing_behind_s > 0)) and laps_remaining > th.battle_letby_min_laps"
-    suppress_when: {teammate_behind: "teammate_fight and teammate_behind"}
+    suppress_when: {teammate_behind: "teammate_fight and teammate_behind", in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     cooldown_s: 120
     cooldown_group: battle_behind
     conflict_group: battle_call
     contradicts: [battle_defend]
-    resolved_by: [teammate_fight_behind, last_lap_defend]
+    resolved_by: [teammate_fight_behind, last_lap_defend, box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [lap_data]
     say:
       - "He's on fresher tyres, not in our race. Let him go, save the tyres"
@@ -216,7 +217,7 @@ rules:
     priority: 3
     urgency: tactical
     when: "phase == 'racing' and mode.battle_conserve_calls and battle_mode == 'managing' and sector == 2 and battle_mode_laps >= th.battle_manage_every_laps and lap_num % th.battle_manage_every_laps == 0"
-    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", overcut_push: "pit_plan in ('overcut', 'defend')"}
     still_true: "phase == 'racing' and mode.battle_conserve_calls"
     cooldown_s: 240
     resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
@@ -237,6 +238,7 @@ rules:
     priority: 3
     urgency: info
     when: "phase == 'racing' and sector == 1 and battle_mode in ('free_air', 'managing') and lap_num % th.pace_check_every_laps == 0 and abs(pace_delta_vs_expected_s) >= th.pace_check_min_delta_s and (pace_delta_vs_expected_s < 0 or not pace_lap_traffic or pace_slow_laps >= th.pace_check_dirty_air_laps) and deg_fit_source == 'fit'"
+    suppress_when: {save_mode: "pace_delta_vs_expected_s > 0 and (fuel_saving_active or overheat or engine_temp_c >= th.engine_temp_warn_c or brake_temp_max_c >= th.brake_temp_warn_c)"}
     clear_when: "sector != 1"
     cooldown_s: 120
     conflict_group: battle_call

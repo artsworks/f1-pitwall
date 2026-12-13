@@ -27,7 +27,7 @@ SCENARIOS = {
     "penalty": RaceSpec(laps=6, penalty_lap=3),
     "blue": RaceSpec(laps=10, blue_flag_lap=3),
     "rain": RaceSpec(laps=8, rain_lap=3),
-    "hot": RaceSpec(laps=6, hot_tyres_lap=3),
+    "hot": RaceSpec(laps=8, hot_tyres_lap=3),
     "rival_pit": RaceSpec(laps=10, rival_pit_lap=5),
     "player_pit": RaceSpec(laps=12, player_pit_lap=6),
     "wing_lost": RaceSpec(laps=8, wing_lost_lap=3),
