@@ -143,8 +143,13 @@ class SetupAdvisor:
         self.stop_wing_to = 0.0
 
     def snapshot_fields(self) -> dict[str, Any]:
-        """The six setup-call fields grafted onto each tick's Snapshot."""
+        """Setup-call fields grafted onto each tick's Snapshot."""
+        last_bias_lap = self.call_last_lap.get("brake_bias")
+        bias_recent = self.call_param == "brake_bias" or (
+            last_bias_lap is not None and 0 <= self.state.lap_num - last_bias_lap <= 1
+        )
         return {
+            "setup_bias_recent": bias_recent,
             "setup_call_param": self.call_param,
             "setup_call_from": self.call_from,
             "setup_call_to": self.call_to,

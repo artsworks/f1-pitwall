@@ -482,6 +482,9 @@ class Engine:
         snapshot = self.battle._battle(self.planner._plan(self.ctx.state.snapshot(now)))
         self._update_setup_stop_wing()
         setup_fields = self.setup_advisor.snapshot_fields()
+        setup_fields["setup_advisor_active"] = self.ctx.db is not None and bool(
+            self.ctx.state.setup
+        )
         balance = self.menu_controller.driver_balance(snapshot.lap_num)
         if balance != snapshot.driver_balance:
             snapshot = replace_fast(snapshot, driver_balance=balance, **setup_fields)

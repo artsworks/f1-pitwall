@@ -4,10 +4,10 @@ rules:
     priority: 3
     brief: "{laps_of_pace:.0f} laps in the tyres"
     when: "phase == 'racing' and sector == 1 and laps_of_pace >= 1 and laps_of_pace < laps_remaining and laps_of_pace < th.tyre_life_speak_laps and lap_num % mode.rival_info_every_n_laps == 0"
-    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
+    suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", tyre_health_higher: "overheat or blister_max_pct >= th.blister_warn_pct"}
     clear_when: "sector != 1"
     cooldown_s: 60
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister, tyre_overheat, tyre_overheat_wet]
     requires: [lap_data, car_damage]
     say:
       - "About {laps_of_pace:.0f} laps left in the tyres"
@@ -31,7 +31,8 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "not overheat"
     cooldown_s: 90
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    supersedes: [wear_front_left, wear_front_right, wear_rear_left, wear_rear_right, wear_fronts, wear_rears, tyre_life]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister]
     requires: [car_telemetry]
     say:
       - "Tyres are running hot. Ease the slides"
@@ -57,7 +58,8 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "not overheat"
     cooldown_s: 90
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    supersedes: [wear_front_left, wear_front_right, wear_rear_left, wear_rear_right, wear_fronts, wear_rears, tyre_life]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister]
     requires: [car_telemetry]
     say:
       - "Tyres cooking. Find wet patches on the straights"
@@ -120,6 +122,7 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))", fight_over_save: "session_kind == 'race' and phase == 'racing' and (battle_mode == 'defending' or (total_laps >= 6 and 0 < laps_remaining <= 3))"}
     clear_when: "blister_max_pct < th.blister_warn_pct - th.blister_hysteresis_pct"
     cooldown_s: 120
+    supersedes: [tyre_overheat, tyre_overheat_wet]
     resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
     requires: [car_damage]
     say:
