@@ -247,6 +247,7 @@ rules:
     sessions: [race]
     priority: 1
     urgency: safety
+    supersedes: [battle_attack, overtake_mode, overtake_earned]
     resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, front_wing_lost_box, weather_box_now, rain_box_now, rain_follow_field, tyre_switch, tyre_switch_slicks_traffic]
     when: "blue_flag and phase not in ('red_flag', 'sc', 'vsc')"
     clear_when: "not blue_flag or phase in ('red_flag', 'sc', 'vsc')"
@@ -392,7 +393,7 @@ rules:
     clear_when: "field_wet_switches < th.field_follow_min_cars"
     cooldown_s: 120
     cooldown_group: weather
-    supersedes: [sc_escalated_box, box_now, cover_box, pit_cancel_box, sc_stay_out, rain_stay_out]
+    supersedes: [sc_escalated_box, box_now, cover_box, pit_cancel_box, sc_stay_out, rain_stay_out, battle_attack, battle_defend, battle_let_by]
     resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch]
     requires: [lap_data]
     say:
