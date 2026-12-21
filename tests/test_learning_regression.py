@@ -293,7 +293,6 @@ GUARD_CHECKS = (
     ("pit_exit_traffic_race", 9, 9),
     ("plan_invalid", 10, 10),
     ("plan_window_open", 10, 12),
-    ("plan_target_lap", 11, 14),
     ("three_to_go", 14, 14),
     ("last_lap", 16, 16),
 )

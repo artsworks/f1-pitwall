@@ -172,6 +172,7 @@ class Dispatcher:
         self.on_press_event: Any = None  # callable(payload dict) -> hub broadcast
         self.on_response: Callable[[str, str, Snapshot], None] | None = None
         self._spoken_calls: list[tuple[Call, float]] = []  # (call, est. speech end t)
+        self._spoken_rules_by_lap: dict[int, set[str]] = {}
         self._awaiting_responses: dict[str, tuple[Call, float]] = {}
         self._negatives: dict[str, int] = {}
         self._neg_mute_until: dict[str, int] = {}  # rule_id -> lap
@@ -196,7 +197,7 @@ class Dispatcher:
         """True when a call from `rule_ids` already spoke on `lap`. The pit
         planner uses it for cancel-before-commit: a reversal only earns a
         cancel line when the driver actually heard the stop (docs/27)."""
-        return any(c.lap == lap and c.rule_id in rule_ids for c, _ in self._spoken_calls)
+        return any(rule_id in rule_ids for rule_id in self._spoken_rules_by_lap.get(lap, ()))
 
     def _note_predicate_error(self, rule_id: str, site: str, exc: Exception) -> None:
         key = (rule_id, site)
@@ -272,26 +273,44 @@ class Dispatcher:
             if cand.provisional_silent:
                 self._log(cand, snapshot, now, "suppressed", "provisional", call.id)
                 continue
-            if self._resolved_before_queue(call, now):
+            if self._resolved_before_queue(call, now, snapshot):
                 self._log(cand, snapshot, now, "suppressed", "resolved", call.id)
                 continue
+            planned_drops: list[tuple[Call, str]] = []
+            planned_ids: set[str] = set()
+
+            def _plan_drop(
+                target: Call,
+                reason: str,
+                ids: set[str] = planned_ids,
+                drops: list[tuple[Call, str]] = planned_drops,
+            ) -> None:
+                if target.id not in ids:
+                    ids.add(target.id)
+                    drops.append((target, reason))
+
             if call.rule_id == _LET_BY:
-                for queued in list(self._queue):
+                for queued in self._queue:
                     if queued.call.rule_id == _LET_BY and queued.call.rival_idx != call.rival_idx:
-                        self._drop_queued(queued.call.id, "rebound")
-            if self._coalesce(call, cand, snapshot, now):
+                        _plan_drop(queued.call, "rebound")
+            stale_coalesce = self._stale_queued_for_coalesce(call, snapshot)
+            if stale_coalesce is not None:
+                _plan_drop(stale_coalesce, "revalidation")
+            elif self._coalesce(call, cand, snapshot, now):
                 continue
-            self._drop_escalated(call)
-            conflict = self._resolve_conflict(call, snapshot, now)
+            for dropped_call in self._escalated_drops(call, planned_ids):
+                _plan_drop(dropped_call, "superseded_escalation")
+            conflict, conflict_drops = self._plan_conflict(call, snapshot, now, planned_ids)
             if conflict is not None:
                 self._log(cand, snapshot, now, "suppressed", conflict, call.id)
                 continue
-            suppressed = self._suppression_reason(cand, snapshot, now, allowed_p)
-            not_before = now
-            if suppressed == "min_gap":
-                assert self._last_call_t is not None
-                not_before = self._last_call_t + self.policy.min_gap_s
-                suppressed = None if not_before - now <= self.policy.min_gap_defer_s else "budget"
+            for rival, reason in conflict_drops:
+                _plan_drop(rival, reason)
+            for dropped_call in self._resolved_by_drops(call, planned_ids):
+                _plan_drop(dropped_call, "resolved")
+            suppressed, not_before, next_state = self._eval_suppression(
+                cand, snapshot, now, allowed_p, planned_drops
+            )
             if suppressed is not None:
                 self._retry_suppressed(call.rule_id, suppressed)
                 self._log(cand, snapshot, now, "suppressed", suppressed, call.id)
@@ -300,9 +319,18 @@ class Dispatcher:
                 self._retry_suppressed(call.rule_id, "focus")
                 self._log(cand, snapshot, now, "suppressed", "focus", call.id)
                 continue
-            if call.urgency == "reply" and self._apply_reply_absorption(call):
+            if call.urgency == "reply" and self._apply_reply_absorption(call, planned_ids):
                 self._log(cand, snapshot, now, "suppressed", "absorbed", call.id)
                 continue
+            (
+                self._recent_texts,
+                self._run,
+                self._run_phase,
+                self._calls_lap,
+                self._calls_this_lap,
+            ) = next_state
+            for dropped, reason in planned_drops:
+                self._drop_queued(dropped.id, reason)
             call.not_before = not_before
             self._book_call(call, cand, not_before)
             if call.urgency == "safety" and "systems" not in call.tags:
@@ -312,7 +340,6 @@ class Dispatcher:
             for queued in list(self._queue):
                 if self._focus_drops(queued.call, now, snapshot):
                     self._drop_queued(queued.call.id, "focus")
-            self._drop_resolved_by(call)
             if call.urgency != "reply":
                 self._apply_reply_absorption(call)
             self._queue_call(call)
@@ -338,54 +365,90 @@ class Dispatcher:
             return True
         return tactical_focus and self._battle_active(snapshot)
 
-    def _suppression_reason(
-        self, cand: Candidate, snapshot: Snapshot, now: float, allowed_p: set[int]
-    ) -> str | None:
+    def _eval_suppression(
+        self,
+        cand: Candidate,
+        snapshot: Snapshot,
+        now: float,
+        allowed_p: set[int],
+        planned_drops: list[tuple[Call, str]],
+    ) -> tuple[
+        str | None,
+        float,
+        tuple[list[tuple[str, float]], int, str, tuple[int, int, int], int],
+    ]:
         d = cand.rule.defn
+        last_fired = dict(self._last_fired)
+        fires_this_stint = dict(self._fires_this_stint)
+        recent_texts = [
+            (t, when) for t, when in self._recent_texts if now - when < self.policy.dedupe_window_s
+        ]
+        last_call_t = self._last_call_t
+        run, run_phase = self._run, self._run_phase
+        calls_lap, calls_this_lap = self._calls_lap, self._calls_this_lap
+        for dropped, _ in sorted(planned_drops, key=lambda item: item[0].not_before, reverse=True):
+            booking = self._booking_undo.get(dropped.id)
+            if booking is None:
+                continue
+            cd_key, prev_last_fired, prev_last_call_t, b_lap = booking
+            if last_fired.get(cd_key) == dropped.not_before:
+                if prev_last_fired is None:
+                    last_fired.pop(cd_key, None)
+                else:
+                    last_fired[cd_key] = prev_last_fired
+            fires_this_stint[dropped.rule_id] = max(0, fires_this_stint.get(dropped.rule_id, 0) - 1)
+            if dropped.priority != 1 and calls_lap == b_lap:
+                calls_this_lap = max(0, calls_this_lap - 1)
+            for i, recent in enumerate(recent_texts):
+                if recent == (dropped.text, dropped.not_before):
+                    del recent_texts[i]
+                    break
+            if last_call_t == dropped.not_before:
+                last_call_t = prev_last_call_t
+
+        next_state = (recent_texts, run, run_phase, calls_lap, calls_this_lap)
         # Quiet (and quiet_until) suppress everything except P1 — guard-rail.
         if self.policy.quiet and cand.priority != 1:
-            return "quiet_mode"
+            return "quiet_mode", now, next_state
         if self.quiet_until is not None and now < self.quiet_until and cand.priority != 1:
-            return "quiet_until"
+            return "quiet_until", now, next_state
         if cand.priority not in allowed_p and not (
             cand.screen_only or self.policy.verbosity == "silent"
         ):
-            return "verbosity"
+            return "verbosity", now, next_state
         if snapshot.lap_num < self.policy.mute_until_lap:
-            return "mute_until_lap"
+            return "mute_until_lap", now, next_state
         if self._acked.get(cand.rule.id) == snapshot.lap_num:
-            return "acknowledged"
+            return "acknowledged", now, next_state
         mute_until = self._neg_mute_until.get(cand.rule.id)
         if cand.priority != 1 and mute_until is not None and snapshot.lap_num < mute_until:
-            return "negative_backoff"
+            return "negative_backoff", now, next_state
         cd_key = d.cooldown_group or cand.rule.id
-        last = self._last_fired.get(cd_key)
+        last = last_fired.get(cd_key)
         cooldown = (
             d.cooldown_s
             * self._cooldown_mult.get(cd_key, 1.0)
             * self.tuned_cooldown.get(cand.rule.id, 1.0)
         )
         if cooldown and last is not None and now - last < cooldown:
-            return "cooldown"
+            return "cooldown", now, next_state
         if d.max_per_stint is not None:
-            if self._fires_this_stint.get(cand.rule.id, 0) >= d.max_per_stint:
-                return "max_per_stint"
-        self._recent_texts = [
-            (t, when) for t, when in self._recent_texts if now - when < self.policy.dedupe_window_s
-        ]
-        if any(t == cand.text for t, _ in self._recent_texts):
-            return "dedupe"
+            if fires_this_stint.get(cand.rule.id, 0) >= d.max_per_stint:
+                return "max_per_stint", now, next_state
+        if any(t == cand.text for t, _ in recent_texts):
+            return "dedupe", now, next_state
         if cand.priority != 1:
             # Qualifying runs sit on one lap number across garage stays; each
             # garage visit and out-lap starts a fresh budget.
-            if snapshot.phase != self._run_phase:
+            if snapshot.phase != run_phase:
                 if snapshot.phase in ("garage", "out_lap"):
-                    self._run += 1
-                self._run_phase = snapshot.phase
-            lap_key = (snapshot.lap_num, self._run, snapshot.line_crossings)
-            if self._calls_lap != lap_key:
-                self._calls_lap = lap_key
-                self._calls_this_lap = 0
+                    run += 1
+                run_phase = snapshot.phase
+            lap_key = (snapshot.lap_num, run, snapshot.line_crossings)
+            if calls_lap != lap_key:
+                calls_lap = lap_key
+                calls_this_lap = 0
+            next_state = (recent_texts, run, run_phase, calls_lap, calls_this_lap)
             budget = (
                 self.budget_override
                 if self.budget_override is not None
@@ -393,11 +456,14 @@ class Dispatcher:
                 if self.policy.calls_per_lap is not None
                 else _VERBOSITY_BUDGET[self.policy.verbosity]
             )
-            if self._calls_this_lap >= budget:
-                return "budget"
-            if self._last_call_t is not None and now - self._last_call_t < self.policy.min_gap_s:
-                return "min_gap"
-        return None
+            if calls_this_lap >= budget:
+                return "budget", now, next_state
+            if last_call_t is not None and now - last_call_t < self.policy.min_gap_s:
+                not_before = last_call_t + self.policy.min_gap_s
+                if not_before - now <= self.policy.min_gap_defer_s:
+                    return None, not_before, next_state
+                return "budget", now, next_state
+        return None, now, next_state
 
     def _book_call(self, call: Call, cand: Candidate, now: float) -> None:
         cd_key = cand.rule.defn.cooldown_group or cand.rule.id
@@ -475,11 +541,24 @@ class Dispatcher:
             queued.sort_key = self._queue_key(call)
         heapq.heapify(self._queue)
 
-    def _resolved_before_queue(self, call: Call, now: float) -> bool:
+    def _resolved_before_queue(
+        self, call: Call, now: float, snapshot: Snapshot | None = None
+    ) -> bool:
         if not call.resolved_by:
             return False
         resolver_ids = set(call.resolved_by)
-        if any(queued.call.rule_id in resolver_ids for queued in self._queue):
+        for queued in self._queue:
+            if queued.call.rule_id not in resolver_ids:
+                continue
+            if snapshot is not None:
+                if self._unchanged_stale(queued.call, snapshot):
+                    continue
+                if queued.call.still_true is not None:
+                    try:
+                        if not queued.call.still_true(snapshot):
+                            continue
+                    except Exception as exc:  # noqa: BLE001 - failed checks keep the resolver active
+                        self._note_predicate_error(queued.call.rule_id, "resolved.still_true", exc)
             return True
         for spoken, end_t in reversed(self._spoken_calls):
             spoken_t = end_t - len(spoken.text) / _CHARS_PER_SECOND
@@ -488,6 +567,20 @@ class Dispatcher:
             if now >= spoken_t and spoken.rule_id in resolver_ids:
                 return True
         return False
+
+    def _stale_queued_for_coalesce(self, call: Call, snapshot: Snapshot) -> Call | None:
+        queued = next(
+            (
+                item.call
+                for item in self._queue
+                if item.call.rule_id == call.rule_id
+                and (call.rule_id != _LET_BY or item.call.rival_idx == call.rival_idx)
+            ),
+            None,
+        )
+        if queued is not None and self._unchanged_stale(queued, snapshot):
+            return queued
+        return None
 
     @staticmethod
     def _unchanged_stale(call: Call, snapshot: Snapshot) -> bool:
@@ -567,22 +660,29 @@ class Dispatcher:
             heapq.heapify(self._queue)
         return dropped
 
-    def _drop_resolved_by(self, call: Call) -> None:
-        for queued in list(self._queue):
-            if call.rule_id in queued.call.resolved_by:
-                self._drop_queued(queued.call.id, "resolved")
+    def _resolved_by_drops(self, call: Call, skip_ids: set[str]) -> list[Call]:
+        return [
+            queued.call
+            for queued in self._queue
+            if queued.call.id not in skip_ids and call.rule_id in queued.call.resolved_by
+        ]
 
-    def _drop_escalated(self, call: Call) -> None:
+    def _escalated_drops(self, call: Call, skip_ids: set[str]) -> list[Call]:
         definition = self._defs[call.rule_id]
         escalated = set(definition.escalates)
-        for queued in list(self._queue):
-            if queued.call.rule_id in escalated:
-                self._drop_queued(queued.call.id, "superseded_escalation")
+        return [
+            queued.call
+            for queued in self._queue
+            if queued.call.id not in skip_ids and queued.call.rule_id in escalated
+        ]
 
-    def _apply_reply_absorption(self, call: Call) -> bool:
+    def _apply_reply_absorption(self, call: Call, skip_ids: set[str] | None = None) -> bool:
+        ignored = skip_ids or set()
         if call.urgency == "reply":
             if any(
-                queued.call.urgency != "reply" and queued.call.rule_id in call.related_rules
+                queued.call.id not in ignored
+                and queued.call.urgency != "reply"
+                and queued.call.rule_id in call.related_rules
                 for queued in self._queue
             ):
                 return True
@@ -604,11 +704,14 @@ class Dispatcher:
             ):
                 self._drop_queued(queued.call.id, "flushed")
 
-    def _resolve_conflict(self, call: Call, snapshot: Snapshot, now: float) -> str | None:
+    def _plan_conflict(
+        self, call: Call, snapshot: Snapshot, now: float, skip_ids: set[str]
+    ) -> tuple[str | None, list[tuple[Call, str]]]:
         definition = self._defs[call.rule_id]
-        for queued in list(self._queue):
+        drops: list[tuple[Call, str]] = []
+        for queued in self._queue:
             rival = queued.call
-            if rival.rule_id == call.rule_id:
+            if rival.id in skip_ids or rival.rule_id == call.rule_id:
                 continue
             same_group = bool(call.conflict_group) and call.conflict_group == rival.conflict_group
             rotates = rival.rule_id in call.rotate_with or call.rule_id in rival.rotate_with
@@ -629,32 +732,32 @@ class Dispatcher:
                 except Exception as exc:  # noqa: BLE001 - failed rival checks keep the call
                     self._note_predicate_error(rival.rule_id, "rival.current", exc)
             if supersedes or not holds:
-                self._drop_queued(rival.id, "superseded")
+                drops.append((rival, "superseded"))
                 continue
             if reverse_supersedes:
-                return "conflict"
+                return "conflict", []
             if contradicts:
                 # Two lines that contradict each other: the higher priority speaks, then the
                 # higher urgency class, then the newest call.
                 if (call.priority, call.rank) <= (rival.priority, rival.rank):
-                    self._drop_queued(rival.id, "contradicted")
+                    drops.append((rival, "contradicted"))
                     continue
-                return "contradicted"
+                return "contradicted", []
             if rotates:
                 if self._rng.choice((True, False)):
-                    self._drop_queued(rival.id, "rotated")
+                    drops.append((rival, "rotated"))
                     continue
-                return "rotated"
+                return "rotated", []
             if call.outcome_score is not None and rival.outcome_score is not None:
                 difference = call.outcome_score - rival.outcome_score
                 if abs(difference) > self.policy.outcome_tie_eps:
                     if difference > 0:
-                        self._drop_queued(rival.id, "conflict_loser")
+                        drops.append((rival, "conflict_loser"))
                         continue
-                    return "conflict_loser"
+                    return "conflict_loser", []
             # No score separates them: the newest decision reflects the newest data.
-            self._drop_queued(rival.id, "conflict")
-        return None
+            drops.append((rival, "conflict"))
+        return None, drops
 
     # -- output --------------------------------------------------------------
 
@@ -825,6 +928,9 @@ class Dispatcher:
             end_t = now + len(call.text) / _CHARS_PER_SECOND
             self._spoken_calls.append((call, end_t))
             self._spoken_calls = self._spoken_calls[-16:]
+            self._spoken_rules_by_lap.setdefault(call.lap, set()).add(call.rule_id)
+            for old_lap in [k for k in self._spoken_rules_by_lap if k < call.lap - 4]:
+                del self._spoken_rules_by_lap[old_lap]
             definition = self._defs.get(call.rule_id)
             if definition is not None and definition.no_response:
                 window = (
@@ -1114,6 +1220,7 @@ class Dispatcher:
         self._rng_uid = session_uid
         self._digest_prefix_index = 0
         self._spoken_calls.clear()
+        self._spoken_rules_by_lap.clear()
         self._awaiting_responses.clear()
         self._negatives.clear()
         self._neg_mute_until.clear()

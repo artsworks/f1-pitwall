@@ -46,8 +46,8 @@ rules:
     when: "phase in ('racing', 'sc', 'vsc') and laps_remaining > 1 and ((tyre_switch_to == 'inters' and tyre_compound != 8) or tyre_switch_to == 'wets') and slip_trend >= th.wet_slip_trend_min and (rain_pct_in_10 > rain_pct_now or weather_now >= 3)"
     clear_when: "tyre_switch_to == ''"
     cooldown_s: 30
-    cooldown_group: weather
-    supersedes: [tyre_switch, weather_to_inter, weather_to_wet]
+    supersedes: [rain_box_now, weather_to_inter, weather_to_wet]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap]
     requires: [lap_data]
     say:
       - "Box, box. Aquaplaning risk, {tyre_switch_to}"
@@ -121,6 +121,7 @@ rules:
     when: "penalty_reminder_recent and penalty_reminder == 'this_lap' and unserved_drive_through + unserved_stop_go > 0"
     clear_when: "not penalty_reminder_recent"
     cooldown_s: 15
+    supersedes: [weather_box_now]
     requires: [event, lap_data]
     say:
       - "Box this lap for the {penalty_unserved_text}. Last lap to serve it"
@@ -246,7 +247,7 @@ rules:
     sessions: [race]
     priority: 1
     urgency: safety
-    resolved_by: [box_now, plan_sc_box]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, front_wing_lost_box, weather_box_now, rain_box_now, rain_follow_field, tyre_switch, tyre_switch_slicks_traffic]
     when: "blue_flag and phase not in ('red_flag', 'sc', 'vsc')"
     clear_when: "not blue_flag or phase in ('red_flag', 'sc', 'vsc')"
     cooldown_s: 20
@@ -299,7 +300,8 @@ rules:
     when: "weather_crossover == 'to_inter' and tyre_compound not in (0, 7)"
     clear_when: "weather_crossover != 'to_inter'"
     cooldown_s: 120
-    cooldown_group: weather
+    cooldown_group: weather_forecast
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field]
     requires: [session]
     say:
       - "Rain {weather_crossover_pct} percent in {weather_crossover_min} minutes. Inters soon"
@@ -320,7 +322,8 @@ rules:
     when: "weather_crossover == 'to_wet' and tyre_compound not in (0, 8)"
     clear_when: "weather_crossover != 'to_wet'"
     cooldown_s: 120
-    cooldown_group: weather
+    cooldown_group: weather_forecast
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field]
     requires: [session]
     say:
       - "Rain {weather_crossover_pct} percent in {weather_crossover_min} minutes. Full wets"
@@ -341,7 +344,8 @@ rules:
     when: "weather_crossover == 'to_dry'"
     clear_when: "weather_crossover != 'to_dry'"
     cooldown_s: 120
-    cooldown_group: weather
+    cooldown_group: weather_forecast
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, tyre_switch_slicks_traffic, tyre_switch]
     requires: [session]
     say:
       - "Track drying, rain {weather_crossover_pct} percent. Slicks soon"
@@ -362,8 +366,9 @@ rules:
     urgency: execution
     when: "phase == 'racing' and laps_remaining > 1 and rain_box_lap == 0 and forecast_accuracy == 0 and weather_now < 3"
     clear_when: "rain_box_lap != 0"
-    cooldown_group: weather
-    supersedes: [weather_to_inter]
+    cooldown_s: 30
+    supersedes: [tyre_switch_slicks_traffic, weather_to_inter, weather_to_wet]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now]
     requires: [lap_data]
     say:
       - "Box this lap for {rain_box_tyre}. Rain in {rain_onset_min} minutes."
@@ -375,6 +380,7 @@ rules:
     clear_when: "rain_onset_min == 0"
     cooldown_s: 600
     cooldown_group: rain_plan
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch, rain_follow_field, sc_escalated_box, box_now, cover_box, plan_sc_box, pit_cancel_box]
     requires: [session]
     say:
       - "Rain in {rain_onset_min} minutes. Stay out, a stop doesn't pay yet."
@@ -386,7 +392,8 @@ rules:
     clear_when: "field_wet_switches < th.field_follow_min_cars"
     cooldown_s: 120
     cooldown_group: weather
-    supersedes: [rain_stay_out]
+    supersedes: [sc_escalated_box, box_now, cover_box, pit_cancel_box, sc_stay_out, rain_stay_out]
+    resolved_by: [puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch_slicks_traffic, tyre_switch]
     requires: [lap_data]
     say:
       - "{field_wet_switches} cars on {field_wet_tyre}. Box with them."
