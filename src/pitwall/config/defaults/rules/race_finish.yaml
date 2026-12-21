@@ -79,12 +79,18 @@ rules:
     when: "phase == 'racing' and total_laps >= 6 and laps_remaining == 3 and sector == 0"
     clear_when: "laps_remaining != 3"
     max_per_stint: 1
+    supersedes: [penalty_cost]
     requires: [lap_data]
     say:
       - "Three laps to go. P{position}, keep it tidy"
       - "Three to go, P{position}. No mistakes now"
       - "P{position}, three laps left. Keep it clean"
       - "Three remaining. P{position}, no mistakes"
+    severity:
+      - when: "penalty_places > 0"
+        say:
+          - "Three to go. P{position} on track, P{penalty_position} with the penalty. Need {penalty_need_s:.1f} on {penalty_threat_name}"
+          - "Three laps left. Penalty puts us P{penalty_position}, find {penalty_need_s:.1f} on {penalty_threat_name}"
   - id: last_lap_defend
     sessions: [race]
     cooldown_s: 120
@@ -94,10 +100,16 @@ rules:
     when: "phase == 'racing' and total_laps > 1 and laps_remaining == 1 and sector == 0 and gap_behind_s < th.last_lap_fight_s"
     clear_when: "laps_remaining != 1"
     max_per_stint: 1
+    supersedes: [battle_attack, battle_defend, battle_let_by, battle_patience, penalty_cost]
     requires: [lap_data]
     say:
       - "Final lap, {rival_behind_name} {gap_behind_s:.1f} back. Hold him off"
       - "Last lap. Defend from {rival_behind_name}, {gap_behind_s:.1f} behind. Bring her home"
+    severity:
+      - when: "penalty_places > 0"
+        say:
+          - "Final lap, {rival_behind_name} {gap_behind_s:.1f} back. P{penalty_position} with the penalty, need {penalty_need_s:.1f} on {penalty_threat_name}"
+          - "Last lap. Hold {rival_behind_name} at {gap_behind_s:.1f}, penalty puts us P{penalty_position}. Find {penalty_need_s:.1f} on {penalty_threat_name}"
   - id: last_lap_attack
     sessions: [race]
     cooldown_s: 120
@@ -107,12 +119,18 @@ rules:
     when: "phase == 'racing' and total_laps > 1 and laps_remaining == 1 and sector == 0 and gap_ahead_s < th.last_lap_fight_s and not gap_behind_s < th.last_lap_fight_s"
     clear_when: "laps_remaining != 1"
     max_per_stint: 1
+    supersedes: [battle_attack, battle_defend, battle_let_by, battle_patience, penalty_cost]
     requires: [lap_data]
     say:
       - "Last lap. {rival_ahead_name}, {gap_ahead_s:.1f}. Everything"
       - "Final lap, {gap_ahead_s:.1f} to {rival_ahead_name}. Go for it"
       - "Final lap. {rival_ahead_name} {gap_ahead_s:.1f} ahead. Push"
       - "{gap_ahead_s:.1f} to {rival_ahead_name}. Last lap, make the move"
+    severity:
+      - when: "penalty_places > 0"
+        say:
+          - "Last lap, {rival_ahead_name} {gap_ahead_s:.1f} ahead. P{penalty_position} with the penalty, need {penalty_need_s:.1f} on {penalty_threat_name}"
+          - "Final lap, {gap_ahead_s:.1f} to {rival_ahead_name}. Penalty leaves us P{penalty_position}, find {penalty_need_s:.1f} on {penalty_threat_name}"
   - id: last_lap
     sessions: [race]
     cooldown_s: 120
@@ -123,6 +141,7 @@ rules:
     when: "phase == 'racing' and total_laps > 1 and laps_remaining == 1 and sector == 0 and not gap_behind_s < th.last_lap_fight_s and not gap_ahead_s < th.last_lap_fight_s"
     clear_when: "laps_remaining != 1"
     max_per_stint: 1
+    supersedes: [penalty_cost]
     requires: [lap_data]
     say:
       - "Last lap. P{position}, bring it home"
@@ -182,6 +201,7 @@ rules:
     priority: 2
     when: "phase == 'racing' and penalty_s > 0 and penalty_places > 0 and laps_remaining <= th.penalty_standing_laps"
     clear_when: "penalty_places == 0"
+    rearm_on_change: [penalty_s]
     cooldown_s: 120
     requires: [lap_data]
     say:

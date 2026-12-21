@@ -89,6 +89,23 @@ def test_classify(kw: dict[str, object], mode: str) -> None:
     assert classify(_inp(**kw), TH) == mode
 
 
+@pytest.mark.parametrize(
+    ("kw", "raw_pass_prob", "expected"),
+    [
+        ({}, None, FREE),
+        ({"gap_ahead_s": 2.5, "ahead_pace_ms": 90_500}, None, CATCHING),
+        ({"gap_ahead_s": 0.7}, None, ATTACKING),
+        ({"gap_behind_s": 0.8}, None, DEFENDING),
+        ({"gap_behind_s": 2.2, "behind_pace_ms": 89_500}, None, THREAT),
+        ({"gap_ahead_s": 3.0, "gap_behind_s": 2.5}, None, MANAGING),
+    ],
+)
+def test_classify_characterisation(
+    kw: dict[str, object], raw_pass_prob: float | None, expected: str
+) -> None:
+    assert classify(_inp(**kw), TH, raw_pass_prob=raw_pass_prob) == expected
+
+
 def test_tracker_marks_behind_changes_and_reset() -> None:
     tracker, rates = BattleTracker(), BattleRates()
     changed = [
@@ -644,3 +661,157 @@ def test_attack_probability_keeps_raw_outcome_score(floor: float, attack_prob: f
         )
         == -0.5
     )
+
+
+@pytest.mark.parametrize(
+    ("kw", "rates", "expected"),
+    [
+        # F1 26: overtake_available keeps ATTACKING stable across braking zones
+        (
+            {
+                "gap_ahead_s": 0.6,
+                "gap_behind_s": 0.7,
+                "ahead_pace_ms": 90_300,
+                "regulations_2026": True,
+                "overtake_available": True,
+            },
+            BattleRates(pass_overtake=0.7, pass_no_overtake=0.2),
+            ATTACKING,
+        ),
+        # No overtake or closing <= 0 -> DEFENDING
+        (
+            {
+                "gap_ahead_s": 0.6,
+                "gap_behind_s": 0.7,
+                "ahead_pace_ms": 90_000,
+                "regulations_2026": True,
+                "overtake_available": True,
+            },
+            BattleRates(pass_overtake=0.7, pass_no_overtake=0.2),
+            DEFENDING,
+        ),
+        # Driver-scaled pass_prob_min below base_floor elevates eff_pass -> ATTACKING
+        (
+            {
+                "gap_ahead_s": 0.6,
+                "gap_behind_s": 0.7,
+                "ahead_pace_ms": 90_300,
+                "regulations_2026": True,
+                "overtake_active": True,
+                "driver": DriverScale(pass_prob_min=0.20, confidence_factor=1.0),
+            },
+            BattleRates(pass_overtake=0.25, pass_no_overtake=0.25),
+            ATTACKING,
+        ),
+        # Low pass probability -> DEFENDING (no dead zone)
+        (
+            {
+                "gap_ahead_s": 0.6,
+                "gap_behind_s": 0.7,
+                "ahead_pace_ms": 90_300,
+                "regulations_2026": True,
+                "overtake_active": True,
+            },
+            BattleRates(pass_overtake=0.2, pass_no_overtake=0.2),
+            DEFENDING,
+        ),
+    ],
+)
+def test_three_car_train_attack_vs_defend(
+    kw: dict[str, object], rates: BattleRates, expected: str
+) -> None:
+    battle = BattleTracker().update(_inp(**kw), TH, rates)
+    assert battle.mode == expected
+    assert classify(_inp(gap_ahead_s=0.6, gap_behind_s=0.7), TH, raw_pass_prob=None) == DEFENDING
+
+
+@pytest.mark.parametrize(
+    ("kw", "ahead_off", "behind_off"),
+    [
+        # Car ahead owes a stop or has a penalty -> road_ahead_adjusted_gap_s > 0
+        ({"road_ahead_adjusted_gap_s": 12.0}, True, False),
+        # Car behind has already stopped (0 owed vs 1 owed by player)
+        ({"player_stops_owed": 1, "road_behind_stops_owed": 0}, False, True),
+        # Player carries a time penalty (equal stops owed): never rival_behind_off_strategy
+        (
+            {
+                "player_stops_owed": 0,
+                "road_behind_stops_owed": 0,
+                "road_behind_adjusted_gap_s": -4.0,
+            },
+            False,
+            False,
+        ),
+    ],
+)
+def test_off_strategy_signals_and_player_penalty_guard(
+    kw: dict[str, object], ahead_off: bool, behind_off: bool
+) -> None:
+    battle = BattleTracker().update(_inp(**kw), TH, BattleRates())
+    assert battle.rival_ahead_off_strategy is ahead_off
+    assert battle.rival_behind_off_strategy is behind_off
+
+
+def test_off_strategy_rule_phrasing_and_sync() -> None:
+    from tests.factories import make_snapshot
+
+    settings = ConfigStore(isolated=True).current()
+    engine = RuleEngine(
+        settings.rules, thresholds=settings.thresholds, mode=settings.resolved_mindset()
+    )
+    attack_snap = make_snapshot(
+        10.0,
+        session_kind="race",
+        phase="racing",
+        lap_num=5,
+        sector=1,
+        laps_remaining=10,
+        battle_mode="attacking",
+        battle_attack_pass_prob=0.7,
+        rival_ahead_name="NORRIS",
+        gap_ahead_s=0.6,
+        rival_ahead_off_strategy=True,
+        _ages={"lap_data": 0.1},
+    )
+    attack_cand = next(
+        c for c in engine.evaluate(attack_snap).candidates if c.rule.id == "battle_attack"
+    )
+    assert "not in our race" in attack_cand.text or "isn't in our race" in attack_cand.text
+
+    defend_closing = make_snapshot(
+        10.0,
+        session_kind="race",
+        phase="racing",
+        lap_num=5,
+        sector=1,
+        laps_remaining=10,
+        battle_mode="defending",
+        rival_behind_name="LECLERC",
+        gap_behind_s=0.6,
+        rival_behind_off_strategy=True,
+        battle_closing_behind_s=0.4,
+        _ages={"lap_data": 0.1},
+    )
+    closing_ids = {c.rule.id: c.text for c in engine.evaluate(defend_closing).candidates}
+    assert "battle_let_by" in closing_ids and "battle_defend" not in closing_ids
+    assert (
+        "already stopped" in closing_ids["battle_let_by"]
+        or "off strategy" in closing_ids["battle_let_by"]
+    )
+
+    defend_holding = make_snapshot(
+        10.0,
+        session_kind="race",
+        phase="racing",
+        lap_num=5,
+        sector=1,
+        laps_remaining=10,
+        battle_mode="defending",
+        rival_behind_name="LECLERC",
+        gap_behind_s=0.6,
+        rival_behind_off_strategy=True,
+        battle_closing_behind_s=0.0,
+        _ages={"lap_data": 0.1},
+    )
+    holding_ids = {c.rule.id for c in engine.evaluate(defend_holding).candidates}
+    assert "battle_defend" in holding_ids and "battle_let_by" not in holding_ids

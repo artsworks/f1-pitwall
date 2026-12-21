@@ -96,6 +96,7 @@ menu:
         - battle_swap_behind
         - battle_scrap
         - teammate_fight
+        - teammate_fight_behind
       replies:
         both: ["{ahead} {behind}", "{behind} {ahead}"]
         ahead: ["{ahead} Clear behind.", "{ahead} Nobody behind.", "{ahead} Clear air behind.", "{ahead} No car behind."]

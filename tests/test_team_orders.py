@@ -213,3 +213,174 @@ def test_teammate_tow_rule_uses_snapshot_fields() -> None:
     assert len(result.candidates) == 1
     assert result.candidates[0].rule.id.endswith("_teammate")
     assert result.candidates[0].text.startswith("MATE 1.1 ahead")
+
+
+def test_teammate_behind_snapshot_field() -> None:
+    state = _team_state()
+    view = state._teammate_view(
+        -1,
+        1,
+        math.inf,
+        0.5,
+        lambda index: state.participants[index].name,
+        state.cars_lap,
+        55.0,
+    )
+    snap = Snapshot(now=0.0, **view)
+    assert snap.teammate_behind
+    assert not snap.teammate_ahead
+    assert snap.teammate_fight
+
+
+@pytest.mark.replay
+def test_teammate_fight_behind_replay(tmp_path) -> None:
+    _, rows = replay_race(
+        tmp_path,
+        RaceSpec(laps=5, base_ms=12_000, gap_behind_s=0.5, team_ids=(4, 2, 4, 3)),
+    )
+    assert any(
+        row.get("outcome") == "fired" and row.get("rule_id") == "teammate_fight_behind"
+        for row in rows
+    )
+
+
+def test_teammate_ahead_non_teammate_behind_keeps_battle_defend() -> None:
+    from pitwall.audio.dispatcher import Dispatcher
+    from pitwall.clock import VirtualClock
+    from tests.factories import make_snapshot
+
+    settings = ConfigStore(isolated=True).current()
+    engine = RuleEngine(
+        settings.rules, thresholds=settings.thresholds, mode=settings.resolved_mindset()
+    )
+    clock = VirtualClock(10.0)
+    disp = Dispatcher(settings.policy, clock)
+    snap = make_snapshot(
+        10.0,
+        session_kind="race",
+        phase="racing",
+        lap_num=5,
+        sector=1,
+        laps_remaining=10,
+        teammate_fight=True,
+        teammate_ahead=True,
+        teammate_behind=False,
+        teammate_name="MATE",
+        teammate_gap_s=0.5,
+        battle_mode="defending",
+        rival_behind_name="NORRIS",
+        gap_behind_s=0.6,
+        _ages={"lap_data": 0.1, "participants": 0.1},
+    )
+    disp.submit(engine.evaluate(snap).candidates, snap)
+    spoken = [d.rule_id for d in disp.drain(10.0)]
+    clock.advance(5.0)
+    spoken.extend(d.rule_id for d in disp.drain(15.0))
+    assert "teammate_fight" in spoken
+    assert "battle_defend" in spoken
+    assert "teammate_fight_behind" not in spoken
+
+
+def test_teammate_fight_behind_resumes_battle_defend_after_30s() -> None:
+    from pitwall.audio.dispatcher import Dispatcher
+    from pitwall.clock import VirtualClock
+    from tests.factories import make_snapshot
+
+    settings = ConfigStore(isolated=True).current()
+    engine = RuleEngine(
+        settings.rules, thresholds=settings.thresholds, mode=settings.resolved_mindset()
+    )
+    clock = VirtualClock(10.0)
+    disp = Dispatcher(settings.policy, clock)
+    snap0 = make_snapshot(
+        10.0,
+        session_kind="race",
+        phase="racing",
+        lap_num=5,
+        sector=1,
+        laps_remaining=15,
+        teammate_fight=True,
+        teammate_behind=True,
+        teammate_name="MATE",
+        teammate_gap_s=0.5,
+        battle_mode="defending",
+        rival_behind_name="MATE",
+        gap_behind_s=0.5,
+        _ages={"lap_data": 0.1, "participants": 0.1},
+    )
+    disp.submit(engine.evaluate(snap0).candidates, snap0)
+    assert disp.drain(10.0)[0].rule_id == "teammate_fight_behind"
+
+    clock.advance(20.0)
+    snap_clear = make_snapshot(
+        30.0,
+        session_kind="race",
+        phase="racing",
+        lap_num=5,
+        sector=2,
+        laps_remaining=15,
+        teammate_fight=True,
+        teammate_behind=True,
+        teammate_name="MATE",
+        teammate_gap_s=0.5,
+        battle_mode="defending",
+        rival_behind_name="MATE",
+        gap_behind_s=0.5,
+        _ages={"lap_data": 0.1, "participants": 0.1},
+    )
+    engine.evaluate(snap_clear)
+
+    clock.advance(15.0)
+    snap_after = make_snapshot(
+        45.0,
+        session_kind="race",
+        phase="racing",
+        lap_num=6,
+        sector=1,
+        laps_remaining=14,
+        teammate_fight=True,
+        teammate_behind=True,
+        teammate_name="MATE",
+        teammate_gap_s=0.5,
+        battle_mode="defending",
+        rival_behind_name="MATE",
+        gap_behind_s=0.5,
+        _ages={"lap_data": 0.1, "participants": 0.1},
+    )
+    disp.submit(engine.evaluate(snap_after).candidates, snap_after)
+    assert [d.rule_id for d in disp.drain(45.0)] == ["battle_defend"]
+
+
+def test_suppressed_teammate_fight_behind_preserves_battle_defend() -> None:
+    from pitwall.audio.dispatcher import Dispatcher
+    from pitwall.clock import VirtualClock
+    from tests.factories import make_snapshot
+
+    settings = ConfigStore(isolated=True).current()
+    engine = RuleEngine(
+        settings.rules, thresholds=settings.thresholds, mode=settings.resolved_mindset()
+    )
+    clock = VirtualClock(10.0)
+    disp = Dispatcher(settings.policy, clock, budget_override=0)
+    snap = make_snapshot(
+        10.0,
+        session_kind="race",
+        phase="racing",
+        lap_num=5,
+        sector=1,
+        laps_remaining=10,
+        teammate_fight=True,
+        teammate_behind=True,
+        teammate_name="MATE",
+        teammate_gap_s=0.5,
+        battle_mode="defending",
+        rival_behind_name="MATE",
+        gap_behind_s=0.5,
+        battle_closing_behind_s=0.4,
+        _ages={"lap_data": 0.1, "participants": 0.1},
+    )
+    # Only P1 battle_defend is admitted in quiet mode; suppressed teammate_fight_behind keeps it
+    cands = {c.rule.id: c for c in engine.evaluate(snap).candidates}
+    assert "battle_defend" in cands and "teammate_fight_behind" in cands
+    disp.submit([cands["battle_defend"], cands["teammate_fight_behind"]], snap)
+    assert [d.rule_id for d in disp.drain(10.0)] == ["battle_defend"]

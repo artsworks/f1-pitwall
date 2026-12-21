@@ -490,6 +490,7 @@ class Snapshot:
     teammate_fight: bool = False  # teammate directly ahead/behind within fight range
     teammate_gap_s: float = math.inf
     teammate_ahead: bool = False
+    teammate_behind: bool = False
     teammate_compound: int = 0
     teammate_compound_name: str = ""
     teammate_tyre_age: int = -1
@@ -501,6 +502,8 @@ class Snapshot:
     gap_behind_s: float = math.inf
     rival_ahead_idx: int = -1
     rival_behind_idx: int = -1
+    rival_ahead_off_strategy: bool = False
+    rival_behind_off_strategy: bool = False
     rival_pit_exit_idx: int = -1
     true_rival_ahead_idx: int = -1
     true_rival_ahead_name: str = ""
@@ -3938,6 +3941,7 @@ class SessionState:
             teammate_name=name_of(mate),
             teammate_gap_s=gap,
             teammate_ahead=mate == ahead_i,
+            teammate_behind=mate == behind_i,
             teammate_compound=compound,
             teammate_compound_name=WORDS.get(compound, ""),
             teammate_tyre_age=mate_age if mate_age is not None else -1,
