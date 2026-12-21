@@ -13,6 +13,52 @@ The release workflow writes entries after 0.1.0 from the Conventional Commit PR 
 
 <!-- version list -->
 
+## v0.66.0 (2026-12-21)
+
+### Bug Fixes
+
+- **dispatcher**: Satisfy mypy types in submit and spoken_this_lap
+  ([#210](https://github.com/artsworks/f1-pitwall/pull/210),
+  [`df93435`](https://github.com/artsworks/f1-pitwall/commit/df93435ddb8e3516e2e8916107c9d335e33919c3))
+
+### Chores
+
+- **deps**: Bump the github-actions group across 1 directory with 2 updates
+  ([#209](https://github.com/artsworks/f1-pitwall/pull/209),
+  [`be4299e`](https://github.com/artsworks/f1-pitwall/commit/be4299e3e7385c22efd94e0707e103ae5a7eaa69))
+
+### Documentation
+
+- Add GA4 with Consent Mode v2 and public site event tracking
+  ([`9790b69`](https://github.com/artsworks/f1-pitwall/commit/9790b691334f7ff19935c56d17ade094b923baf4))
+
+- Add race strategy tightening plan and minimalist engineering principles
+  ([#210](https://github.com/artsworks/f1-pitwall/pull/210),
+  [`df93435`](https://github.com/artsworks/f1-pitwall/commit/df93435ddb8e3516e2e8916107c9d335e33919c3))
+
+- **readme**: Add Google Antigravity acknowledgement and tighten prose
+  ([#210](https://github.com/artsworks/f1-pitwall/pull/210),
+  [`df93435`](https://github.com/artsworks/f1-pitwall/commit/df93435ddb8e3516e2e8916107c9d335e33919c3))
+
+### Features
+
+- **strategy**: Phase 1 pit authority, atomic dispatcher, and in-lap muting
+  ([#210](https://github.com/artsworks/f1-pitwall/pull/210),
+  [`df93435`](https://github.com/artsworks/f1-pitwall/commit/df93435ddb8e3516e2e8916107c9d335e33919c3))
+
+- **strategy**: Phase 2 true-rival battle intelligence and 3-car trains
+  ([#211](https://github.com/artsworks/f1-pitwall/pull/211),
+  [`5b014e2`](https://github.com/artsworks/f1-pitwall/commit/5b014e24300d47d68e9b7959b3e8bb2611553567))
+
+- **strategy**: Phase 3 unified push-vs-save and hazard arbitration
+  ([#212](https://github.com/artsworks/f1-pitwall/pull/212),
+  [`8d96cb8`](https://github.com/artsworks/f1-pitwall/commit/8d96cb8155669e7a115386967d32336e178696c6))
+
+- **strategy**: Phase 4 coaching and setup single-voice dedup
+  ([#213](https://github.com/artsworks/f1-pitwall/pull/213),
+  [`46c65d3`](https://github.com/artsworks/f1-pitwall/commit/46c65d38207067767d98cec7ddcbd24ee048f9ea))
+
+
 ## v0.65.0 (2026-12-03)
 
 ### Features
