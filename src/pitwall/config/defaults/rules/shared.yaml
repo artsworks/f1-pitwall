@@ -346,6 +346,13 @@ rules:
           - "{lockup_spot_laps} laps same spot. New marker, or bias back from {front_brake_bias}."
           - "Locking up in that zone for {lockup_spot_laps} laps. Brake earlier or move bias back from {front_brake_bias}."
           - "{lockup_spot_laps} laps in the same spot. Find a new marker or move bias back from {front_brake_bias}."
+    severity:
+      - when: "session_kind == 'race' and phase == 'racing' and lockup_spot_laps >= 3 and (setup_call_param == 'brake_bias' or setup_bias_recent)"
+        say:
+          - "Same zone, {lockup_spot_laps} laps. Brake earlier, find a new marker."
+          - "{lockup_spot_laps} laps same spot. Brake earlier, softer pedal."
+          - "Locking up in that zone for {lockup_spot_laps} laps. Move your braking point back."
+          - "{lockup_spot_laps} laps in the same spot. New marker, ease the entry."
   - id: lockup_front
     sessions: [practice, qualifying, race]
     priority: 2
@@ -407,6 +414,13 @@ rules:
           - "{repeat} rear lock-ups. Bias still {front_brake_bias}."
           - "Rear lock-up again. Move bias forward from {front_brake_bias}."
           - "{repeat} lock-ups at the rear. Bias remains {front_brake_bias}."
+    severity:
+      - when: "session_kind == 'race' and phase == 'racing' and (setup_call_param == 'brake_bias' or setup_bias_recent)"
+        say:
+          - "Rears locking, {lockup_wheel}. Ease off the pedal."
+          - "Rear locking. Softer on the brakes, smooth downshifts."
+          - "{lockup_wheel} locked. Less brake pressure on entry."
+          - "Rear lock-up on {lockup_wheel}. Smooth the downshifts."
   # Spun: first check the mirrors. A car closing from behind means hold the
   # car until it has passed; once clear, rejoin gently on overheated rears.
   - id: spun_rejoin_traffic
@@ -687,7 +701,7 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'front left'"
     cooldown_s: 300
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister, tyre_overheat, tyre_overheat_wet]
     requires: [car_damage, lap_data]
     say:
       - "Front left wearing {wear_hot_ratio:.1f} times faster. Less entry speed, right-handers"
@@ -705,7 +719,7 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'front right'"
     cooldown_s: 300
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister, tyre_overheat, tyre_overheat_wet]
     requires: [car_damage, lap_data]
     say:
       - "Front right wearing {wear_hot_ratio:.1f} times faster. Less entry speed, left-handers"
@@ -723,7 +737,7 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'rear left'"
     cooldown_s: 300
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister, tyre_overheat, tyre_overheat_wet]
     requires: [car_damage, lap_data]
     say:
       - "Rear left wearing {wear_hot_ratio:.1f} times faster. Smooth out of right-handers"
@@ -741,7 +755,7 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'rear right'"
     cooldown_s: 300
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister, tyre_overheat, tyre_overheat_wet]
     requires: [car_damage, lap_data]
     say:
       - "Rear right wearing {wear_hot_ratio:.1f} times faster. Smooth out of left-handers"
@@ -759,7 +773,7 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'fronts'"
     cooldown_s: 300
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister, tyre_overheat, tyre_overheat_wet]
     requires: [car_damage, lap_data]
     say:
       - "Fronts wearing {wear_hot_ratio:.1f} times the rears. Slow in, fast out"
@@ -777,7 +791,7 @@ rules:
     suppress_when: {in_lap_box: "session_kind == 'race' and (phase == 'in_lap' or (phase == 'racing' and ((pit_action == 'box' and box_call_spoken_this_lap) or forced_box_spoken_this_lap)))"}
     clear_when: "wear_hot_corner != 'rears'"
     cooldown_s: 300
-    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field]
+    resolved_by: [box_now, plan_sc_box, cover_box, sc_escalated_box, puncture, front_wing_lost_box, penalty_serve_this_lap, weather_box_now, rain_box_now, tyre_switch, tyre_switch_slicks_traffic, rain_follow_field, tyre_blister, tyre_overheat, tyre_overheat_wet]
     requires: [car_damage, lap_data]
     say:
       - "Rears wearing {wear_hot_ratio:.1f} times the fronts. Smooth throttle"

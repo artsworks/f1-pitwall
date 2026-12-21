@@ -445,6 +445,8 @@ class Snapshot:
     next_front_wing: float = 0.0
     setup_hash: str = ""
     setup_advice: tuple[Recommendation, ...] = ()
+    setup_advisor_active: bool = False
+    setup_bias_recent: bool = False
     setup_call_param: str = ""
     setup_call_from: float = 0.0
     setup_call_to: float = 0.0
